@@ -8,9 +8,6 @@ looking.
 The basenames must also be unique. The test folders are not packages, so pytest imports each
 file by its basename, and two ``test_config.py`` files in different folders collide at
 collection — an error that names neither the cause nor the fix.
-
-Files written before the tree was mirrored are listed in :data:`_LEGACY` while they wait for
-their move. The list may only shrink.
 """
 
 from __future__ import annotations
@@ -23,11 +20,6 @@ _TESTS = _ROOT / "tests"
 _PACKAGE = _ROOT / "omnia_desktop_clipper"
 #: Checks the whole tree rather than one module, so it mirrors nothing.
 _EXEMPT_DIRS = {"architecture"}
-
-#: Flat test files not yet moved to their mirrored place. Shrink only.
-_LEGACY: set[str] = {
-    "test_capture_flow.py",
-}
 
 
 def _test_files() -> list[Path]:
@@ -50,8 +42,7 @@ class TestTheTestTreeMirrorsTheSource:
         orphans = [
             f"{path.relative_to(_ROOT)} (no {_subject(path).relative_to(_ROOT)}.py)"
             for path in _test_files()
-            if path.relative_to(_TESTS).as_posix() not in _LEGACY
-            and not _subject(path).with_suffix(".py").is_file()
+            if not _subject(path).with_suffix(".py").is_file()
             and not (_subject(path) / "__init__.py").is_file()
         ]
 
@@ -63,8 +54,3 @@ class TestTheTestTreeMirrorsTheSource:
         counts = Counter(path.name for path in _TESTS.rglob("test_*.py"))
 
         assert not [name for name, n in counts.items() if n > 1], counts.most_common(3)
-
-    def test_the_legacy_list_only_shrinks(self) -> None:
-        moved = [name for name in _LEGACY if not (_TESTS / name).is_file()]
-
-        assert not moved, f"no longer in tests/: delete from _LEGACY: {moved}"

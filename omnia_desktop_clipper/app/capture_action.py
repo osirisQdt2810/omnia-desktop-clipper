@@ -2,9 +2,9 @@
 
 The choice between "add it straight away" and "ask first" used to live inside the tray app,
 tangled with the dialog it opens. That made it the one part of the auto-add feature no test
-could reach: `app.py` imports PyQt6, the suite deliberately does not, and so the rule that
-actually decides whether a user sees a popup went unguarded while the config default that
-feeds it had three tests.
+could reach: the app imports PyQt6's widgets, which a headless runner cannot load, and so the
+rule that actually decides whether a user sees a popup went unguarded while the config default
+that feeds it had three tests.
 
 Splitting it out is the house rule ("pure logic separated from Qt glue"), applied to the
 place that was breaking it.

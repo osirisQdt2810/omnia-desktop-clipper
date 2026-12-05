@@ -7,6 +7,9 @@ from collections.abc import Callable
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 
+#: The name the tray shows on hover, and every notification's title.
+TOAST_TITLE = "Omnia Desktop Clipper"
+
 
 class ClipperTray:
     """Wraps a ``QSystemTrayIcon`` with the clipper's actions and notifications."""
@@ -34,7 +37,7 @@ class ClipperTray:
             on_quit: Handler for "Quit".
         """
         self._tray = QSystemTrayIcon(icon)
-        self._tray.setToolTip("Omnia Desktop Clipper")
+        self._tray.setToolTip(TOAST_TITLE)
 
         menu = QMenu()
         # Master on/off — a checkable item at the top so it's a one-click quick toggle.

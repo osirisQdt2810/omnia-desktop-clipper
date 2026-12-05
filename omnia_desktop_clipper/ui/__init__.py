@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .capture_popup import CapturePopup
     from .popover import Popover
     from .settings_dialog import SettingsDialog
-    from .tray import ClipperTray
+    from .tray import TOAST_TITLE, ClipperTray
 
 __getattr__ = LazyExports(
     __name__,
@@ -26,7 +26,8 @@ __getattr__ = LazyExports(
         "ClipperTray": ".tray",
         "Popover": ".popover",
         "SettingsDialog": ".settings_dialog",
+        "TOAST_TITLE": ".tray",
     },
 )
 
-__all__ = ["CapturePopup", "ClipperTray", "Popover", "SettingsDialog"]
+__all__ = ["TOAST_TITLE", "CapturePopup", "ClipperTray", "Popover", "SettingsDialog"]

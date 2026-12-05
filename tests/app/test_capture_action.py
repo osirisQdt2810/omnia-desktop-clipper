@@ -5,10 +5,11 @@ default and its round-trip, and none of them would have noticed the branch that 
 being inverted, reordered or bypassed. The setting can be perfectly stored and perfectly
 ignored, and the user's complaint is about the popup, not about the JSON.
 
-The structural tests at the bottom exist because `app.py` cannot be imported here (it pulls
-in PyQt6, which the suite deliberately does not install). They read the source with `ast`
-instead, which is enough to catch the regression that actually threatens this feature: a new
-capture path that opens the popup without asking the rule first.
+The structural tests at the bottom exist because the `app` package's widgets cannot be imported
+everywhere this suite runs (a headless Linux runner cannot load PyQt6's QtWidgets). They read the
+source of every module in the package with `ast` instead, which is enough to catch the
+regression that actually threatens this feature: a new capture path that opens the popup
+without asking the rule first — in whichever module of the package it lands.
 """
 
 from __future__ import annotations
@@ -18,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
-from omnia_desktop_clipper.capture_flow import CaptureAction
+from omnia_desktop_clipper.app import CaptureAction
 
-_APP = Path(__file__).resolve().parents[1] / "omnia_desktop_clipper" / "app.py"
+_APP = Path(__file__).resolve().parents[2] / "omnia_desktop_clipper" / "app"
 
 
 class TestDecide:
@@ -91,18 +92,25 @@ class TestDecide:
 
 
 class TestTheTrayAppObeysTheRule:
-    """Structural guards, because `app.py` imports PyQt6 and this suite must stay headless."""
+    """Structural guards, because `app/` imports PyQt6 and this suite must stay headless."""
 
     @staticmethod
     def _module() -> ast.Module:
-        return ast.parse(_APP.read_text(encoding="utf-8"))
+        """Every module of the `app` package as one tree, so a guard cannot miss a sibling."""
+        modules = [
+            ast.parse(path.read_text(encoding="utf-8"))
+            for path in sorted(_APP.glob("*.py"))
+        ]
+        return ast.Module(
+            body=[node for m in modules for node in m.body], type_ignores=[]
+        )
 
     @staticmethod
     def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and node.name == name:
                 return node
-        raise AssertionError(f"{name} is gone from app.py — this guard needs rewriting")
+        raise AssertionError(f"{name} is gone from app/ — this guard needs rewriting")
 
     def test_the_popup_is_constructed_in_exactly_one_place(self):
         """A second construction site would be a capture path that never consults the rule.
@@ -165,7 +173,7 @@ class TestTheTrayAppObeysTheRule:
 
 
 class TestMediaComesFromOmniaFirst:
-    """Structural, for the same reason as above: `app.py` imports PyQt6.
+    """Structural, for the same reason as above: `app/` imports PyQt6.
 
     The order is the fix. AnkiConnect is a separate add-on the user may not have -- on the
     reporting machine nothing at all was serving its port -- so asking it first meant every
@@ -199,9 +207,9 @@ class TestMediaComesFromOmniaFirst:
         """Reversed, the bug returns for anyone without the separate add-on."""
         source = ast.unparse(self._request_media())
 
-        assert source.index("_lookup.media") < source.index("retrieve_media_file"), (
-            "AnkiConnect is consulted first, so a machine without it fails before omnia is asked"
-        )
+        assert source.index("_service.media") < source.index(
+            "retrieve_media_file"
+        ), "AnkiConnect is consulted first, so a machine without it fails before omnia is asked"
 
     def test_neither_source_can_kill_the_worker(self):
         """This runs on a bare thread; an escaping exception would be an unraisable traceback."""
@@ -211,14 +219,14 @@ class TestMediaComesFromOmniaFirst:
             if isinstance(node, ast.ExceptHandler)
         ]
 
-        assert len(handlers) >= 2, (
-            f"only {len(handlers)} guarded call(s); each of the two fetches needs one"
-        )
+        assert (
+            len(handlers) >= 2
+        ), f"only {len(handlers)} guarded call(s); each of the two fetches needs one"
 
     def test_the_fallback_is_reached_only_when_omnia_returns_nothing(self):
         """Falling through on a SUCCESSFUL fetch would double every image request."""
         source = ast.unparse(self._request_media())
 
-        assert "if data is None" in source, (
-            "the AnkiConnect call is not gated on omnia having failed"
-        )
+        assert (
+            "if data is None" in source
+        ), "the AnkiConnect call is not gated on omnia having failed"
