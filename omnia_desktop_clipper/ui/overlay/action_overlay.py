@@ -30,9 +30,9 @@ from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from ...platform import Desktop
+from ..style.icon import search_icon, wand_icon
 from . import pill_geometry
-from .icon import search_icon, wand_icon
-from .macos_window import promote_over_all_apps
 
 # Three targets need more aiming time than the original single "+", and the timer pauses while
 # the pointer is over the pill, so the extra button never races it. Unchanged when the third
@@ -103,6 +103,7 @@ class ActionOverlay(QWidget):
         self._on_add = on_add
         self._on_lookup = on_lookup
         self._on_check = on_check
+        self._desktop = Desktop.for_platform()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         # Show without activating so the focused app keeps its selection for the capture.
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
@@ -196,15 +197,14 @@ class ActionOverlay(QWidget):
         self.move(*self._placement(x, y))
         self.show()
         self.raise_()
-        promote_over_all_apps(
-            self
-        )  # float above the frontmost app, without stealing focus
+        # Float above the frontmost app, without stealing focus.
+        self._desktop.promote_over_all_apps(self)
         self._hide_timer.start(_AUTO_HIDE_MS)
 
     def _placement(self, x: int, y: int) -> tuple[int, int]:
         """Where to put the pill for a gesture at ``(x, y)``, kept on screen.
 
-        The arithmetic is in :mod:`omnia_desktop_clipper.ui.pill_geometry`; this half only asks
+        The arithmetic is in :mod:`omnia_desktop_clipper.ui.overlay.pill_geometry`; this half only asks
         Qt which screen the pointer is on. A pointer on no screen at all (it happens between
         displays) falls back to the primary one, and then to the unclamped position rather than
         to nothing.
@@ -293,7 +293,3 @@ class ActionOverlay(QWidget):
         self._hide_timer.stop()
         self.hide()
         self._badge.hide()
-
-
-# The original name, kept so existing imports/tests keep working.
-PlusOverlay = ActionOverlay

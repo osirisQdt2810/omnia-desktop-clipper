@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnia_desktop_clipper.ui.pill_geometry import (
+from omnia_desktop_clipper.ui.overlay.pill_geometry import (
     BUTTON_PX,
     CURSOR_OFFSET,
     GAP_PX,
