@@ -1,7 +1,7 @@
 """Windows context: the sentence around the selection, via UI Automation.
 
 The macOS backend reads the Accessibility tree; this is its Windows counterpart, and it exists
-because until now Windows had none. ``build_context_provider`` handed every non-macOS platform
+because until now Windows had none. ``ContextProvider.for_platform`` handed every non-macOS platform
 :class:`~omnia_desktop_clipper.capture.context.SelectionContextProvider`, whose "context" IS the
 selection — so a Windows user's card carried the word twice and never the sentence it came from,
 while a macOS user's carried the real sentence. Same app, same gesture, quietly different cards.
@@ -24,7 +24,7 @@ descendants. In Notepad the focused window's text is four levels down, in a ``Do
    whichever element has focus.
 
 The search itself is not written here. It is
-:func:`~omnia_desktop_clipper.capture.context.find_text_containing`, already pure and already
+:func:`~omnia_desktop_clipper.capture.context.text_search.find_text_containing`, already pure and already
 tested, which takes the accessors as arguments — so this module supplies UIA-shaped
 ``value_of``/``children_of`` and inherits the traversal, its node budget and its breadth-first
 guarantee unchanged.
@@ -41,20 +41,15 @@ import re
 import time
 from typing import Any, Optional
 
-from .context import (
-    _AX_TIMEOUT_SECONDS,
-    _MAX_ANCESTOR_HOPS,
-    _MAX_CHILDREN,
-    ContextProvider,
-    find_text_containing,
-    sentence_around,
-)
-from .pdf_context import (
+from ...pdf import (
     PdfTextReader,
     is_pdf,
     parse_page_position,
     unique_occurrence,
 )
+from ..context_provider import AX_TIMEOUT_SECONDS, ContextProvider
+from ..sentence import sentence_around
+from ..text_search import MAX_ANCESTOR_HOPS, MAX_CHILDREN, find_text_containing
 
 #: ``CUIAutomation``'s class id. Hard-coded because there is nothing to look it up from: the
 #: automation client is the entry point to everything else here.
@@ -106,7 +101,7 @@ _TEXT_UNIT_PARAGRAPH = 4
 class WindowsUIAContextProvider(ContextProvider):
     """UI Automation backend: the enclosing sentence of the selection.
 
-    Mirrors :class:`~omnia_desktop_clipper.capture.context.MacAXContextProvider`, including its
+    Mirrors :class:`~omnia_desktop_clipper.capture.context.macos.MacAXContextProvider`, including its
     failure contract: any problem at any step returns the selection unchanged.
     """
 
@@ -152,7 +147,7 @@ class WindowsUIAContextProvider(ContextProvider):
         Falls back to the plain client rather than failing: an older Windows still gets context,
         bounded by the wall-clock deadline instead.
         """
-        milliseconds = int(_AX_TIMEOUT_SECONDS * 1000)
+        milliseconds = int(AX_TIMEOUT_SECONDS * 1000)
         try:
             automation = client.CreateObject(
                 _CUIAUTOMATION8_CLSID, interface=module.IUIAutomation2
@@ -233,7 +228,7 @@ class WindowsUIAContextProvider(ContextProvider):
             # The search's own max_children applies only to what it is HANDED, so it would
             # discard 4,940 results that had already been paid for. macOS never had this
             # problem: AXChildren returns the whole array in one marshalled call.
-            while child and len(children) < _MAX_CHILDREN:
+            while child and len(children) < MAX_CHILDREN:
                 children.append(child)
                 if self._out_of_time():
                     break
@@ -268,7 +263,7 @@ class WindowsUIAContextProvider(ContextProvider):
             walker = automation.ControlViewWalker
             root = automation.GetRootElement()
             node = element
-            for _ in range(_MAX_ANCESTOR_HOPS):
+            for _ in range(MAX_ANCESTOR_HOPS):
                 parent = walker.GetParentElement(node)
                 if not parent or automation.CompareElements(parent, root):
                     break
@@ -391,16 +386,16 @@ class WindowsUIAContextProvider(ContextProvider):
         dissertation, and a whole-document search happily returns the title page -- a plausible
         sentence the reader never saw. Restricted to the page on screen, the same lookup returns
         what they were looking at. macOS gets that page from the window title and so does this;
-        the difference is only where the FILE comes from (see :mod:`windows_pdf`).
+        the difference is only where the FILE comes from (see :mod:`~omnia_desktop_clipper.capture.pdf.windows_pdf`).
         """
-        from ..platform import frontmost_pid
-        from .windows_pdf import open_pdf_for
+        from ....platform import frontmost_pid
+        from ...pdf.windows_pdf import open_pdf_for
 
         if self._out_of_time():
             return ""
         try:
-            from ..platform import frontmost_pid
-            from .windows_pdf import open_pdf_for, pdf_name_from_title
+            from ....platform import frontmost_pid
+            from ...pdf.windows_pdf import open_pdf_for, pdf_name_from_title
 
             automation, _module = self._uia()
             # ONCE. Both the title and the page reading come off this element, and resolving it
@@ -455,7 +450,7 @@ class WindowsUIAContextProvider(ContextProvider):
     def _top_level_window(self, element: Any) -> Any:
         """Climb from ``element`` to the window that owns it, or ``None``.
 
-        Not ``_ancestors_of(...)[-1]``. That chain is capped at ``_MAX_ANCESTOR_HOPS`` because
+        Not ``_ancestors_of(...)[-1]``. That chain is capped at ``MAX_ANCESTOR_HOPS`` because
         it feeds the text SEARCH, where looking further up starts returning the whole window;
         the last element of a three-hop chain is the window only when focus happened to be
         within three levels of it. A tabbed viewer puts the page view four or more levels down

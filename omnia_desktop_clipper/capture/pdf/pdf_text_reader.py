@@ -17,69 +17,15 @@ sentence actually on screen, in about 4 ms.
 
 from __future__ import annotations
 
-import abc
 import os
-import re
-import sys
 from typing import Any, Optional
-from urllib.parse import unquote, urlparse
 
-# Preview titles a window "<file> — Page 57 of 90"; other viewers use "57 / 90". Both give the
-# page the reader is on, which is the only reliable way to pick the right occurrence.
-_PAGE_IN_TITLE_RE = re.compile(r"(\d+)\s*(?:of|/)\s*(\d+)")
+from .pdf_engine import PdfEngine
+
 # Only the page on screen is searched. Looking at neighbours as well sounded harmless — a
 # sentence can straddle a page break — but combined with the uniqueness gate it silently jumped
 # to a DIFFERENT page whenever the word repeated on the current one, handing back a sentence the
 # reader was not looking at. That is precisely the guess this module refuses to make.
-
-
-def parse_page_position(text: str) -> Optional[tuple[int, int]]:
-    """Return ``(page, total)`` from a "57 of 90" / "57 / 90" reading, or ``None``.
-
-    The TOTAL is what makes the reading checkable. On Windows the page is taken from a control
-    in the viewer's own toolbar, and a find bar reading ``"3 of 17"`` has exactly the same shape
-    as a page box reading ``"40 / 90"``. Comparing the total against the document's real page
-    count tells them apart; the page alone cannot.
-
-    Args:
-        text: A window title or a control's text.
-    """
-    match = _PAGE_IN_TITLE_RE.search(text or "")
-    if not match:
-        return None
-    page, total = int(match.group(1)), int(match.group(2))
-    if page <= 0 or total <= 0 or page > total:
-        return None
-    return page, total
-
-
-def parse_page_number(title: str) -> Optional[int]:
-    """Return the 1-based page number from a PDF window title, or ``None``.
-
-    Args:
-        title: The window title, e.g. ``"report.pdf - Page 57 of 90"``.
-    """
-    position = parse_page_position(title)
-    return position[0] if position else None
-
-
-def path_from_document_url(document_url: str) -> str:
-    """Return a local filesystem path from an ``AXDocument`` URL, or ``""``.
-
-    Only local ``file://`` documents are usable — a remote one is not ours to fetch.
-    """
-    url = (document_url or "").strip()
-    if not url:
-        return ""
-    parsed = urlparse(url)
-    if parsed.scheme and parsed.scheme != "file":
-        return ""
-    return unquote(parsed.path) if parsed.scheme == "file" else url
-
-
-def is_pdf(path: str) -> bool:
-    """Whether ``path`` names a PDF (the only document type this module can read)."""
-    return path.lower().endswith(".pdf")
 
 
 def pages_to_search(page_number: Optional[int], page_count: int) -> list[int]:
@@ -126,88 +72,6 @@ def unique_occurrence(text: str, needle: str) -> int:
     return first
 
 
-class PdfEngine(abc.ABC):
-    """Opens a PDF and reads a page's text. One implementation per platform's available library.
-
-    This seam exists because PDFKit is macOS-only, and the rest of this module -- which page to
-    search, whether the word is unambiguous there, where the sentence ends -- is not. Splitting
-    the engine out is what lets Windows reuse all of that instead of reimplementing it.
-    """
-
-    @abc.abstractmethod
-    def open(self, path: str) -> Any:
-        """Return an opened document handle for ``path``, or ``None`` when it cannot be read."""
-
-    @abc.abstractmethod
-    def page_count(self, document: Any) -> int:
-        """Return the number of pages in ``document`` (0 when it cannot be told)."""
-
-    @abc.abstractmethod
-    def page_text(self, document: Any, index: int) -> str:
-        """Return page ``index``'s text (``""`` when it has none or cannot be read)."""
-
-
-class PdfKitEngine(PdfEngine):
-    """macOS: PDFKit, which ships with the OS and needs no dependency."""
-
-    def open(self, path: str) -> Any:  # pragma: no cover - needs PDFKit (macOS)
-        try:
-            from Foundation import NSURL
-            from Quartz import PDFDocument
-
-            return PDFDocument.alloc().initWithURL_(NSURL.fileURLWithPath_(path))
-        except Exception:
-            return None
-
-    def page_count(self, document: Any) -> int:  # pragma: no cover - needs PDFKit
-        try:
-            return int(document.pageCount())
-        except Exception:
-            return 0
-
-    def page_text(self, document: Any, index: int) -> str:  # pragma: no cover - PDFKit
-        try:
-            page = document.pageAtIndex_(index)
-            return str(page.string() or "") if page is not None else ""
-        except Exception:
-            return ""
-
-
-class PyPdfEngine(PdfEngine):
-    """Everywhere else: pypdf, pure Python and cross-platform.
-
-    Text extraction is not as good as PDFKit's on complex layouts, which is the honest cost of
-    reading a PDF without an OS library. It is enough for the job here: find one word and the
-    sentence around it.
-    """
-
-    def open(self, path: str) -> Any:
-        try:
-            from pypdf import PdfReader
-
-            return PdfReader(path)
-        except Exception:
-            return None
-
-    def page_count(self, document: Any) -> int:
-        try:
-            return len(document.pages)
-        except Exception:
-            return 0
-
-    def page_text(self, document: Any, index: int) -> str:
-        try:
-            return str(document.pages[index].extract_text() or "")
-        except Exception:
-            return ""
-
-
-def build_pdf_engine(platform_name: Optional[str] = None) -> PdfEngine:
-    """Return the PDF engine for this platform."""
-    platform_name = sys.platform if platform_name is None else platform_name
-    return PdfKitEngine() if platform_name == "darwin" else PyPdfEngine()
-
-
 class PdfTextReader:
     """Opens PDFs through a :class:`PdfEngine` and caches them by path + modification time.
 
@@ -216,7 +80,7 @@ class PdfTextReader:
     """
 
     def __init__(self, engine: Optional[PdfEngine] = None) -> None:
-        self._engine = engine if engine is not None else build_pdf_engine()
+        self._engine = engine if engine is not None else PdfEngine.for_platform()
         self._path: str = ""
         self._stamp: float = -1.0
         self._document: Any = None

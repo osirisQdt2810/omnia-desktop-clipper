@@ -1,6 +1,6 @@
 """The selection-capture seam (pure ABC).
 
-Backends (clipboard now; accessibility later) implement :class:`SelectionCapture`
+Backends (the clipboard one in :mod:`.clipboard`) implement :class:`SelectionCapture`
 so the trigger/UI layer depends only on this interface.
 """
 
