@@ -7,16 +7,17 @@ switched off, and a field never being left spinning at an answer that did not me
 
 from __future__ import annotations
 
-from omnia_desktop_clipper.lookup.client import LookupFieldView
-from omnia_desktop_clipper.lookup.generate import FieldGeneration, GenerateOutcome
 from omnia_desktop_clipper.lookup.regeneration import (
-    REGEN_OFF_HINT,
-    REGEN_UNAVAILABLE_HINT,
     GENERATE_GLYPH,
     NO_ANSWER,
+    REGEN_OFF_HINT,
+    REGEN_UNAVAILABLE_HINT,
     SPIN_FRAMES,
+    FieldGeneration,
+    GenerateOutcome,
     RegenerationState,
 )
+from omnia_desktop_clipper.lookup.search import LookupFieldView
 
 _NOTE = 123
 _OTHER_NOTE = 456

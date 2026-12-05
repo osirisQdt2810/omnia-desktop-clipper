@@ -23,14 +23,14 @@ from conftest import requires_qt_widgets
 # imported them first would raise at collection rather than skip. Hence the E402s.
 requires_qt_widgets()
 
-from omnia_desktop_clipper.lookup.client import (  # noqa: E402
+from omnia_desktop_clipper.lookup.regeneration import (  # noqa: E402
+    FieldGeneration,
+    GenerateOutcome,
+)
+from omnia_desktop_clipper.lookup.search import (  # noqa: E402
     LookupCardView,
     LookupFieldView,
     LookupView,
-)
-from omnia_desktop_clipper.lookup.generate import (  # noqa: E402
-    FieldGeneration,
-    GenerateOutcome,
 )
 from omnia_desktop_clipper.ui.lookup_panel import LookupPanel  # noqa: E402
 
@@ -71,14 +71,6 @@ def _view(
         can_regenerate=can_regenerate,
         regenerate_reason=reason,
     )
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PyQt6.QtWidgets import QApplication
-
-    app = QApplication.instance() or QApplication([])
-    yield app
 
 
 class _Calls:

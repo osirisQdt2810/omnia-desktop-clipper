@@ -13,9 +13,10 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
+
+from .views import LookupCardView, LookupFieldView, LookupView
 
 # Short: the lookup is an interactive gesture. A slow/absent service must fail fast enough that
 # the panel can say so instead of spinning.
@@ -32,70 +33,6 @@ Transport = Callable[[str], "dict[str, Any]"]
 
 class LookupUnavailableError(Exception):
     """The lookup service could not be reached or answered an error (message is user-facing)."""
-
-
-@dataclass(frozen=True)
-class LookupFieldView:
-    """One field of a matched note, already cleaned and classified by omnia.
-
-    ``empty`` and ``state`` are what makes a field actionable rather than merely readable:
-    a never-filled field is the one the user most wants to regenerate, and ``state`` says
-    whether omnia *could* — ``ready``, or one of ``no_rule`` / ``rule_off`` /
-    ``not_generatable`` / ``blocked`` / ``unavailable``. Both default to the permissive
-    reading so an older omnia (which sends neither) still offers the button and lets the
-    service itself give the reason.
-    """
-
-    name: str
-    text: str
-    kind: str = "text"
-    audio: tuple[str, ...] = ()
-    images: tuple[str, ...] = ()
-    empty: bool = False
-    state: str = "ready"
-
-    @property
-    def is_empty(self) -> bool:
-        """Whether there is nothing in this field (omnia says so, or nothing arrived)."""
-        return self.empty or not (self.text or self.audio or self.images)
-
-
-@dataclass(frozen=True)
-class LookupCardView:
-    """A matched note, already display-ready."""
-
-    note_id: int
-    title: str
-    note_type: str = ""
-    deck: str = ""
-    tags: tuple[str, ...] = ()
-    state: str = "new"
-    interval_days: int = 0
-    reps: int = 0
-    lapses: int = 0
-    fields: tuple[LookupFieldView, ...] = ()
-
-
-@dataclass
-class LookupView:
-    """The whole answer for one word."""
-
-    word: str
-    cards: list[LookupCardView] = field(default_factory=list)
-    truncated: bool = False
-    # Whether omnia will accept a regeneration request at all (Smart Notes' "Regenerate from
-    # clippers" option). Defaults to False: an omnia too old to answer the question has no
-    # /generate route either, so offering an enabled button would only produce a failure.
-    can_regenerate: bool = False
-    # WHY it will not, when it will not: ``"off"`` (the checkbox), ``"unavailable"`` (Smart
-    # Notes itself is disabled, so that checkbox is not on screen to be ticked), or ``""``.
-    # The two need different sentences — one of them names a control the user cannot reach —
-    # and an omnia too old to say which leaves this empty.
-    regenerate_reason: str = ""
-
-    @property
-    def found(self) -> bool:
-        return bool(self.cards)
 
 
 def _urllib_transport(url: str) -> dict[str, Any]:
@@ -122,7 +59,9 @@ def _urllib_transport(url: str) -> dict[str, Any]:
     except (TimeoutError, OSError) as exc:
         raise LookupUnavailableError("The lookup timed out.") from exc
     except json.JSONDecodeError as exc:
-        raise LookupUnavailableError("The lookup service returned an unreadable response.") from exc
+        raise LookupUnavailableError(
+            "The lookup service returned an unreadable response."
+        ) from exc
 
 
 class LookupClient:
@@ -180,7 +119,9 @@ class LookupClient:
         url = f"{self._base_url}/lookup?{urlencode({'word': word, 'client': CLIENT_NAME})}"
         payload = self._transport(url)
         if not isinstance(payload, dict):
-            raise LookupUnavailableError("The lookup service returned an unexpected response.")
+            raise LookupUnavailableError(
+                "The lookup service returned an unexpected response."
+            )
         return self._to_view(word, payload)
 
     @staticmethod

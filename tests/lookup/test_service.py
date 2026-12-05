@@ -1,14 +1,19 @@
-"""The Qt boundary for phrase checking: the service's guard and its signals.
+"""The Qt boundary of the lookup service: its guards and its signals.
 
-The state machine is tested against plain objects in ``test_lookup_check.py``; what only shows
-up here is which answers the SERVICE lets through. Its guard and the panel's ticket are two
-different mechanisms solving the same problem at two different layers, and a test of one says
-nothing about the other.
+The state machines are tested against plain objects elsewhere; what only shows up here is which
+answers the SERVICE lets through. Its guard and the panel's ticket are two different mechanisms
+solving the same problem at two different layers, and a test of one says nothing about the
+other.
 
-A ``QCoreApplication``, not a ``QApplication``: these tests need an event loop to deliver a
-signal emitted on a worker thread, and nothing else. ``QtWidgets`` pulls in ``libEGL``, which a
-headless Linux runner does not have, so asking for it here would skip the suite on a platform
-that can perfectly well run it.
+It is also the one boundary the pure-logic tests structurally cannot see: the signal slots. An
+Anki note id is the note's creation time in MILLISECONDS — thirteen digits — and a bare ``int``
+in a ``pyqtSignal`` signature is a 32-bit C++ ``int``. Emitting one through the wrong slot
+raises on the worker thread, so the answer never arrives and the field spins over a note Anki
+has already changed. The fixtures elsewhere use ids like 42 and 123, which fit.
+
+The event loop is the session's ``qapp``: a ``QApplication`` where ``QtWidgets`` loads, a
+``QCoreApplication`` where it does not (a headless Linux runner has no ``libEGL``) — these tests
+need only an event loop to deliver a signal emitted on a worker thread, so they run either way.
 
 Skipped where PyQt6 is absent; CI installs it from requirements.txt.
 """
@@ -21,8 +26,12 @@ import pytest
 
 pytest.importorskip("PyQt6.QtCore")
 
-from omnia_desktop_clipper.lookup.check import CheckError
-from omnia_desktop_clipper.lookup.service import LookupService
+from omnia_desktop_clipper.lookup import LookupService
+from omnia_desktop_clipper.lookup.phrase_check import CheckError
+from omnia_desktop_clipper.lookup.regeneration import GenerateOutcome
+
+#: A real Anki note id: epoch milliseconds, and about 700 times the 32-bit ceiling.
+_REAL_NOTE_ID = 1725638400123
 
 
 class _NullClient:
@@ -53,7 +62,7 @@ class _Checker:
             assert self.released.wait(5), "the save was never released"
         if self.save_raises is not None:
             raise self.save_raises
-        from omnia_desktop_clipper.lookup.check import to_save_result
+        from omnia_desktop_clipper.lookup.phrase_check import to_save_result
 
         return self.save_result or to_save_result({"summary": "Saved."})
 
@@ -64,7 +73,7 @@ class _Checker:
             assert self.released.wait(5), "the answer was never released"
         if self.raises is not None:
             raise self.raises
-        from omnia_desktop_clipper.lookup.check import to_correction
+        from omnia_desktop_clipper.lookup.phrase_check import to_correction
 
         return to_correction(self.answer)
 
@@ -80,14 +89,6 @@ def _drain(qapp, predicate, timeout=5.0):
             return True
         time.sleep(0.01)
     return False
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PyQt6.QtCore import QCoreApplication
-
-    app = QCoreApplication.instance() or QCoreApplication([])
-    yield app
 
 
 class TestTheCheckSignal:
@@ -354,3 +355,26 @@ class TestSavingIsNotACheck:
 
         assert _drain(qapp, lambda: seen)
         assert seen[0][2] == 5
+
+
+class TestTheNoteIdSurvivesTheSignal:
+    def test_a_completed_regeneration_carries_a_real_note_id(self) -> None:
+        service = LookupService(_NullClient())
+        seen: list[tuple[int, object]] = []
+        service.generated.connect(lambda nid, outcome: seen.append((nid, outcome)))
+        outcome = GenerateOutcome(note_id=_REAL_NOTE_ID)
+
+        service.generated.emit(_REAL_NOTE_ID, outcome)
+
+        assert seen == [(_REAL_NOTE_ID, outcome)]
+
+    def test_a_failed_regeneration_carries_a_real_note_id(self) -> None:
+        service = LookupService(_NullClient())
+        seen: list[tuple[int, str, object]] = []
+        service.generate_failed.connect(
+            lambda nid, msg, names: seen.append((nid, msg, names))
+        )
+
+        service.generate_failed.emit(_REAL_NOTE_ID, "Anki is not running.", ("Audio",))
+
+        assert seen == [(_REAL_NOTE_ID, "Anki is not running.", ("Audio",))]

@@ -13,7 +13,7 @@ Two registers, because the same sentence is wrong in different ways depending on
 being said or written — *"I ain't got none"* is a mistake in an essay and ordinary in
 conversation — and a corrector with one standard is wrong half the time with total confidence.
 
-Like :mod:`omnia_desktop_clipper.lookup.generate`, and for the same reasons:
+Like :mod:`omnia_desktop_clipper.lookup.regeneration.generate_client`, and for the same reasons:
 
 * **It spends money.** One LLM call per phrase, which is why it sits behind an explicit user
   action rather than a probe. Nothing authenticates it — the service is loopback-only, so being
@@ -30,23 +30,11 @@ Pure of PyQt6 and of any UI import, with an injectable transport, so it unit-tes
 
 from __future__ import annotations
 
-import json
-import urllib.error
-import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional
 
-from .generate import Transport, error_body
-
-#: How many fixes omnia says the panel should list. Every fix still arrives — the saved card is
-#: built from the same answer, and the ones nobody had room for are the ones worth coming back
-#: to — so this is a display limit and nothing is dropped on the way in.
-DEFAULT_FIXES_SHOWN = 5
-
-#: The registers a phrase can be judged in. Sent as-is; omnia decides when it is empty.
-WRITTEN = "written"
-SPOKEN = "spoken"
-MODES = (WRITTEN, SPOKEN)
+from ..http import JsonPost, Transport
+from .correction import MODES, Correction, to_correction
 
 _CHECK_PATH = "/check"
 _SAVE_PATH = "/check/save"
@@ -101,154 +89,16 @@ def error_message(status_code: int, service_error: str = "") -> str:
     return _HTTP_HINTS.get(status_code, f"Anki answered {status_code}.")
 
 
-@dataclass(frozen=True)
-class Fix:
-    """One change, and why it was made."""
-
-    before: str
-    after: str
-    why: str = ""
-    kind: str = ""
-    is_deletion: bool = False
-
-
-@dataclass(frozen=True)
-class Correction:
-    """What omnia says about one phrase."""
-
-    original: str
-    rewritten: str
-    mode: str = WRITTEN
-    already_good: bool = False
-    changed: bool = False
-    fixes: tuple[Fix, ...] = ()
-    #: ``((text, is_new), …)`` — joined in order it is exactly :attr:`rewritten`, so a panel
-    #: rendering the runs cannot show a sentence nobody wrote.
-    highlight: tuple[tuple[str, bool], ...] = field(default_factory=tuple)
-    #: How many of :attr:`fixes` the panel should list, most important first. Not a cap on what
-    #: arrived: a saved card keeps every one.
-    shown: int = DEFAULT_FIXES_SHOWN
-
-    @property
-    def visible_fixes(self) -> tuple[Fix, ...]:
-        """The fixes the panel lists — the first :attr:`shown`, in the order omnia ranked them."""
-        limit = max(1, int(self.shown or DEFAULT_FIXES_SHOWN))
-        return self.fixes[:limit]
-
-    @property
-    def hidden_fixes(self) -> int:
-        """How many are being held back. Zero when everything is on screen."""
-        return max(0, len(self.fixes) - len(self.visible_fixes))
-
-    @property
-    def has_changes(self) -> bool:
-        """Whether there is anything to show as a fix."""
-        return bool(self.fixes)
-
-
-def _as_fix(raw: Any) -> Optional[Fix]:
-    """One fix from the wire, or ``None`` when the entry is not one."""
-    if not isinstance(raw, dict):
-        return None
-    return Fix(
-        before=str(raw.get("before") or ""),
-        after=str(raw.get("after") or ""),
-        why=str(raw.get("why") or "").strip(),
-        kind=str(raw.get("kind") or "").strip(),
-        is_deletion=bool(raw.get("is_deletion")),
-    )
-
-
-def _as_runs(raw: Any, rewritten: str) -> tuple[tuple[str, bool], ...]:
-    """The highlight runs from the wire, checked against the sentence they claim to be.
-
-    A payload without them falls back to the plain sentence rather than to a guess: an older
-    omnia, or one that could not diff, is better served by an unmarked rewrite than by this side
-    inventing which words moved.
-
-    A payload whose runs do NOT join back to ``rewritten`` falls back the same way. The panel
-    renders the runs and the Copy button hands over ``rewritten``, so runs that disagree would
-    put something on the clipboard other than the sentence on screen — and a user who pastes a
-    correction they did not read is exactly who this feature is for.
-    """
-    runs: list[tuple[str, bool]] = []
-    for entry in raw or ():
-        if isinstance(entry, (list, tuple)) and entry:
-            runs.append((str(entry[0]), bool(entry[1]) if len(entry) > 1 else False))
-    if not runs or "".join(text for text, _new in runs) != rewritten:
-        return ((rewritten, False),)
-    return tuple(runs)
-
-
-def to_correction(payload: dict[str, Any]) -> Correction:
-    """Convert the service payload into dataclasses, tolerating missing keys.
-
-    Tolerant on purpose: a panel that raised on an unexpected shape would turn a partial answer
-    into no answer, and the parts that did arrive are still worth showing.
-    """
-    fixes = tuple(
-        fix
-        for fix in (_as_fix(raw) for raw in payload.get("fixes") or ())
-        if fix is not None
-    )
-    rewritten = str(payload.get("rewritten") or "")
-    return Correction(
-        original=str(payload.get("original") or ""),
-        rewritten=rewritten,
-        mode=str(payload.get("mode") or WRITTEN),
-        already_good=bool(payload.get("already_good")),
-        changed=bool(payload.get("changed")),
-        fixes=fixes,
-        highlight=_as_runs(payload.get("highlight"), rewritten),
-        shown=_as_shown(payload.get("shown")),
-    )
-
-
-def _as_shown(raw: Any) -> int:
-    """How many fixes to list, from a payload that may not say.
-
-    An older omnia sends no limit at all, and showing everything beats showing nothing — so the
-    fallback is the default rather than zero.
-    """
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        return DEFAULT_FIXES_SHOWN
-    return value if value > 0 else DEFAULT_FIXES_SHOWN
-
-
-def _urllib_transport(
-    url: str, body: dict[str, Any], headers: dict[str, str]
-) -> dict[str, Any]:
-    """Default transport: POST ``body`` as JSON and parse the reply."""
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise CheckError(error_message(exc.code, error_body(exc))) from exc
-    except urllib.error.URLError as exc:
-        host = url.rsplit(_CHECK_PATH, 1)[0]
-        raise CheckError(
-            f"Can't reach Anki at {host}.\n"
-            "• Is Anki running?\n"
-            "• Is Omnia → Word Lookup switched on? (it serves this)"
-        ) from exc
-    except (TimeoutError, OSError) as exc:
-        raise CheckError(
-            "Anki did not answer in time. The model may be slow or unreachable — "
-            "try again, or pick a shorter phrase."
-        ) from exc
-    except json.JSONDecodeError as exc:
-        raise CheckError("Anki returned an unreadable response.") from exc
-    if not isinstance(payload, dict):
-        raise CheckError("Anki returned an unexpected response.")
-    return payload
+_default_transport = JsonPost(
+    path=_CHECK_PATH,
+    timeout=_TIMEOUT_SECONDS,
+    error_type=CheckError,
+    describe=error_message,
+    late=(
+        "Anki did not answer in time. The model may be slow or unreachable — "
+        "try again, or pick a shorter phrase."
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -303,7 +153,7 @@ class CheckClient:
             base_url: Where omnia's lookup service listens (the same URL the lookups use).
         """
         self._base_url = base_url.rstrip("/")
-        self._transport = transport if transport is not None else _urllib_transport
+        self._transport = transport if transport is not None else _default_transport
 
     def check(self, text: str, mode: str = "", refresh: bool = False) -> Correction:
         """Correct ``text``, judged as ``mode``.

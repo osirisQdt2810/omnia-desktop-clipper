@@ -16,8 +16,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .client import LookupFieldView
-from .generate import GenerateOutcome, describe_status
+from ..search import LookupFieldView
+from .generate_outcome import GenerateOutcome, describe_status
 
 # The idle affordance, and the frames that replace it while a field is running. Geometric
 # Shapes rather than Braille — the Braille spinners render as tofu in several Windows UI fonts,

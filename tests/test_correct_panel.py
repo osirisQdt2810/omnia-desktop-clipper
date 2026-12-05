@@ -1,6 +1,6 @@
 """The correction panel's Qt behaviour: what it refuses to do once it has been dismissed.
 
-Everything the panel DECIDES is tested against `CorrectionState` in ``test_lookup_check.py``,
+Everything the panel DECIDES is tested against `CorrectionState` in ``tests/lookup/phrase_check/test_correction_state.py``,
 with no widget involved. What only shows up here is what the widget does with an answer, and the
 specific trap is that `_present` shows, raises and **activates** unconditionally: an answer
 accepted after a dismissal does not merely draw into a hidden widget, it pops the panel back
@@ -22,7 +22,7 @@ from conftest import requires_qt_widgets
 # imported them first would raise at collection rather than skip. Hence the E402s.
 requires_qt_widgets()
 
-from omnia_desktop_clipper.lookup.check import to_correction  # noqa: E402
+from omnia_desktop_clipper.lookup.phrase_check import to_correction  # noqa: E402
 from omnia_desktop_clipper.ui.correct_panel import CorrectionPanel  # noqa: E402
 
 _ANSWER = {
@@ -39,14 +39,6 @@ _ANSWER = {
     ],
     "highlight": [["I ", False], ["went", True], [" to the shop.", False]],
 }
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PyQt6.QtWidgets import QApplication
-
-    app = QApplication.instance() or QApplication([])
-    yield app
 
 
 @pytest.fixture

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnia_desktop_clipper.lookup.client import LookupClient, LookupUnavailableError
+from omnia_desktop_clipper.lookup.search import LookupClient, LookupUnavailableError
 
 _PAYLOAD = {
     "word": "plunge",
@@ -23,7 +23,12 @@ _PAYLOAD = {
             "lapses": 3,
             "fields": [
                 {"name": "Definition", "text": "to move down quickly", "kind": "text"},
-                {"name": "Word (audio)", "text": "", "kind": "audio", "audio": ["w.mp3"]},
+                {
+                    "name": "Word (audio)",
+                    "text": "",
+                    "kind": "audio",
+                    "audio": ["w.mp3"],
+                },
             ],
         }
     ],
@@ -37,7 +42,9 @@ class TestLookup:
         assert view.found is True and len(view.cards) == 1
         card = view.cards[0]
         assert card.note_id == 42 and card.title == "plunge"
-        assert card.state == "relearning" and card.interval_days == 1 and card.lapses == 3
+        assert (
+            card.state == "relearning" and card.interval_days == 1 and card.lapses == 3
+        )
         assert card.deck == "Vocab::Unit 6" and card.tags == ("omnia-desktop-clipper",)
         assert [f.name for f in card.fields] == ["Definition", "Word (audio)"]
         assert card.fields[1].kind == "audio" and card.fields[1].audio == ("w.mp3",)
@@ -49,7 +56,9 @@ class TestLookup:
             seen.append(url)
             return {"cards": []}
 
-        LookupClient(base_url="http://127.0.0.1:9999", transport=transport).lookup("lao xuống")
+        LookupClient(base_url="http://127.0.0.1:9999", transport=transport).lookup(
+            "lao xuống"
+        )
         assert seen[0].startswith("http://127.0.0.1:9999/lookup?word=")
         assert "lao+xu%E1%BB%91ng" in seen[0] or "lao%20xu%E1%BB%91ng" in seen[0]
 
@@ -58,24 +67,30 @@ class TestLookup:
         regenerating is allowed at all. Drop the parameter and the panel gets the older, thinner
         answer — every generate button disabled, with no way to tell why."""
         seen: list[str] = []
-        LookupClient(
-            transport=lambda url: seen.append(url) or {"cards": []}
-        ).lookup("plunge")
+        LookupClient(transport=lambda url: seen.append(url) or {"cards": []}).lookup(
+            "plunge"
+        )
 
         assert "client=desktop_clipper" in seen[0]
 
     def test_a_miss_is_not_an_error(self):
         # "not in the collection" is a successful lookup with no cards, NOT an exception.
-        view = LookupClient(transport=lambda url: {"word": "x", "cards": []}).lookup("x")
+        view = LookupClient(transport=lambda url: {"word": "x", "cards": []}).lookup(
+            "x"
+        )
         assert view.found is False and view.cards == []
 
     def test_blank_word_short_circuits_without_calling_the_service(self):
         called: list[str] = []
-        view = LookupClient(transport=lambda url: called.append(url) or {}).lookup("   ")
+        view = LookupClient(transport=lambda url: called.append(url) or {}).lookup(
+            "   "
+        )
         assert view.found is False and called == []
 
     def test_missing_keys_are_tolerated(self):
-        view = LookupClient(transport=lambda url: {"cards": [{"title": "t"}]}).lookup("t")
+        view = LookupClient(transport=lambda url: {"cards": [{"title": "t"}]}).lookup(
+            "t"
+        )
         card = view.cards[0]
         assert card.note_id == 0 and card.state == "new" and card.fields == ()
 
@@ -99,7 +114,8 @@ class TestLookup:
     def test_base_url_trailing_slash_is_normalised(self):
         seen: list[str] = []
         LookupClient(
-            base_url="http://h:1/", transport=lambda url: seen.append(url) or {"cards": []}
+            base_url="http://h:1/",
+            transport=lambda url: seen.append(url) or {"cards": []},
         ).lookup("w")
         assert seen[0].startswith("http://h:1/lookup?")
 
@@ -121,7 +137,12 @@ class TestTheRegenerationContract:
                 {
                     "note_id": 1,
                     "fields": [
-                        {"name": "Definition", "text": "", "empty": True, "state": "ready"}
+                        {
+                            "name": "Definition",
+                            "text": "",
+                            "empty": True,
+                            "state": "ready",
+                        }
                     ],
                 }
             ],
@@ -160,7 +181,9 @@ class TestTheRegenerationContract:
 
     def test_an_older_service_reads_as_regeneration_unavailable(self) -> None:
         """No key at all: there is no /generate route either, so the controls stay off."""
-        view = LookupClient(transport=lambda url: {"cards": [{"title": "a"}]}).lookup("a")
+        view = LookupClient(transport=lambda url: {"cards": [{"title": "a"}]}).lookup(
+            "a"
+        )
 
         assert view.can_regenerate is False
 
@@ -235,7 +258,9 @@ class TestFetchingMediaFromOmnia:
             server.shutdown()
 
         assert " " not in seen["path"]
-        assert seen["path"].count("&") == 0, f"a bare '&' split the query: {seen['path']}"
+        assert (
+            seen["path"].count("&") == 0
+        ), f"a bare '&' split the query: {seen['path']}"
         assert seen["path"].startswith("/media?file=")
 
     def test_a_404_is_none_not_an_exception(self) -> None:

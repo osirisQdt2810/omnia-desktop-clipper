@@ -46,3 +46,26 @@ def requires_qt_widgets() -> None:
         import PyQt6.QtWidgets  # noqa: F401
     except ImportError as exc:  # pragma: no cover - platform-dependent
         pytest.skip(f"PyQt6.QtWidgets is unusable here: {exc}", allow_module_level=True)
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """The ONE Qt application for the whole run — a ``QApplication`` whenever widgets can load.
+
+    Session-scoped and shared because Qt allows one application object per process, and the
+    first one made decides for everyone: once a test builds a ``QCoreApplication`` (all the
+    lookup service needs is an event loop), every later widget test gets that instance back from
+    ``QApplication.instance()`` and constructing a widget on it aborts the process. With the
+    tests mirrored into folders, which test runs first is a matter of folder names; so the choice
+    is made once, here, and it is a ``QApplication`` unless ``QtWidgets`` cannot load at all (a
+    headless Linux runner), where the widget tests skip anyway.
+    """
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    try:
+        from PyQt6.QtWidgets import QApplication
+    except ImportError:
+        from PyQt6.QtCore import QCoreApplication
+
+        yield QCoreApplication.instance() or QCoreApplication([])
+        return
+    yield QApplication.instance() or QApplication([])

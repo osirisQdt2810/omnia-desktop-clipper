@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 
-from omnia_desktop_clipper.lookup.guard import GenerationGuard
+from omnia_desktop_clipper.lookup import GenerationGuard
 
 
 class TestSupersedingRequests:

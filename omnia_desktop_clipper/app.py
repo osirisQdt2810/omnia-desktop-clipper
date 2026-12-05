@@ -29,10 +29,10 @@ from .capture.context.macos import AccessibilityWarmer
 from .capture.ocr import RapidOcrEngine, RegionOcrCapture
 from .capture_flow import CaptureAction
 from .config import Config
-from .lookup.check import CheckClient
-from .lookup.client import LookupClient
-from .lookup.generate import GenerateClient
-from .lookup.service import LookupService
+from .lookup import LookupService
+from .lookup.phrase_check import CheckClient
+from .lookup.regeneration import GenerateClient
+from .lookup.search import LookupClient
 from .triggers import GlobalHotkey, GlobalMouseWatcher
 from .ui.action_overlay import ActionOverlay
 from .ui.correct_panel import CorrectionPanel
