@@ -30,7 +30,7 @@ BUNDLE_ID = "com.omnia.desktopclipper"
 def make_icns() -> Path | None:
     """Render the app's blue-"+" mark to an ``.icns`` (macOS) so the bundle icon matches the tray.
 
-    Uses the same painted icon as the running app (``ui.icon.plus_pixmap``) → an ``.iconset`` →
+    Uses the same painted icon as the running app (``ui.style.icon.plus_pixmap``) → an ``.iconset`` →
     ``iconutil``. Best-effort: on any failure the app just builds with PyInstaller's default icon.
     """
     if sys.platform != "darwin":
@@ -41,7 +41,7 @@ def make_icns() -> Path | None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt6.QtWidgets import QApplication
 
-        from omnia_desktop_clipper.ui.icon import plus_pixmap
+        from omnia_desktop_clipper.ui.style.icon import plus_pixmap
 
         # Keep a reference: PyQt6 destroys the C++ QApplication if the Python object is GC'd,
         # which would break QPixmap construction below.
