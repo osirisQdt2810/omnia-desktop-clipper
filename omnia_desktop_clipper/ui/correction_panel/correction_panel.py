@@ -6,9 +6,7 @@ right.
 
 Design notes (the parts that are decisions, not taste):
 
-* **One card per fix, and the reason behind a button.** "Your sentence should be X" teaches
-  nothing, and one paragraph explaining six unrelated problems is read by nobody. The reason
-  arrives with the answer and is merely hidden, so opening it is a redraw, never a request.
+* **One card per fix, and the reason behind a button** — see :mod:`.fix_list`.
 * **Two registers, and switching re-asks.** The same sentence is wrong in different ways
   depending on whether it is being said or written, so spoken and written are different
   questions with different right answers. omnia remembers each, so switching back costs nothing
@@ -29,19 +27,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Optional
 
-from PyQt6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt, QTimer
-from PyQt6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from ..lookup.phrase_check import (
+from ...lookup.phrase_check import (
     MODE_TOOLTIPS,
     MODES,
     Correction,
@@ -49,19 +46,15 @@ from ..lookup.phrase_check import (
     mode_label,
     rich_rewrite,
 )
-from . import theme
-from .macos_window import promote_over_all_apps
+from ..popover import Popover
+from .fix_list import FixList
 
 _WIDTH = 440
-_MAX_HEIGHT = 560
-_CURSOR_OFFSET = 16
-_SCREEN_MARGIN = 12
-_FADE_MS = 130
 #: How long the Copy button says it worked before going back to offering to do it again.
 _COPIED_MS = 1400
 
 
-class CorrectionPanel(QWidget):
+class CorrectionPanel(Popover):
     """A frameless, focusable panel showing what omnia says about a phrase."""
 
     def __init__(
@@ -80,50 +73,14 @@ class CorrectionPanel(QWidget):
                 UI thread. ``None`` hides the button. The answer comes back through
                 :meth:`report_saved`.
         """
-        super().__init__(
-            None,
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool,
-        )
+        super().__init__(_WIDTH)
         self._on_check = on_check
         self._on_save = on_save
         self._state = CorrectionState()
         self._position = (0, 0)
         self._copy_button: Optional[QPushButton] = None
         self._save_button: Optional[QPushButton] = None
-        self.setFixedWidth(_WIDTH)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        self._root = QFrame(self)
-        self._root.setObjectName("lookupRoot")
-        outer.addWidget(self._root)
-
-        # The root holds exactly ONE child: the current state's content widget. Each render
-        # swaps in a brand-new widget rather than emptying a long-lived layout — a reused
-        # QVBoxLayout keeps reporting the OLD size hint after its items are taken out, which
-        # collapses the panel to its margins on every state change after the first. (The lookup
-        # panel documents the same trap; this is the same Qt behaviour, not a copied habit.)
-        self._shell = QVBoxLayout(self._root)
-        self._shell.setContentsMargins(18, 16, 18, 16)
-        self._shell.setSpacing(0)
-        self._content: Optional[QWidget] = None
-        self._body: QVBoxLayout = QVBoxLayout()
-
-        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.hide)
-
-        self._fade = QPropertyAnimation(self, b"windowOpacity", self)
-        self._fade.setDuration(_FADE_MS)
-        self._fade.setStartValue(0.0)
-        self._fade.setEndValue(1.0)
-        self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-    def event(self, event) -> bool:
-        """Dismiss the panel when its window stops being the active one."""
-        if event.type() == QEvent.Type.WindowDeactivate and self.isVisible():
-            self.hide()
-        return super().event(event)
+        self._fix_list = FixList(on_toggle=self._toggle_explanation)
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt's own name
         """Abandon whatever request was in flight when the panel went away.
@@ -175,22 +132,11 @@ class CorrectionPanel(QWidget):
 
     # -- rendering -----------------------------------------------------------------------
 
-    def _clear(self) -> None:
-        """Install a fresh content widget and re-apply the appearance."""
+    def _forget_content(self) -> None:
         # The old content owns these buttons; drop the handles with them, or a later "Copied"
         # would be written onto a widget Qt has already deleted.
         self._copy_button = None
         self._save_button = None
-        if self._content is not None:
-            self._shell.removeWidget(self._content)
-            self._content.setParent(None)
-            self._content.deleteLater()
-        self._content = QWidget(self._root)
-        self._body = QVBoxLayout(self._content)
-        self._body.setContentsMargins(0, 0, 0, 0)
-        self._body.setSpacing(10)
-        self._shell.addWidget(self._content)
-        self.setStyleSheet(theme.stylesheet(theme.palette()))
 
     def _render(self) -> None:
         """Draw whichever state the panel is in."""
@@ -227,7 +173,9 @@ class CorrectionPanel(QWidget):
                 self._message("Omnia did not return a correction for that phrase.")
             )
             return
-        self._body.addWidget(self._fix_list(correction))
+        self._body.addWidget(
+            self._fix_list.build(correction, self._state.open_explanations)
+        )
         self._body.addWidget(self._final(correction))
 
     def _header(self) -> QWidget:
@@ -256,90 +204,6 @@ class CorrectionPanel(QWidget):
         label.setObjectName("lookupSubtitle")
         label.setWordWrap(True)
         return label
-
-    def _fix_list(self, correction: Correction) -> QWidget:
-        """One card per fix, scrolling when there are more than fit."""
-        holder = QWidget()
-        column = QVBoxLayout(holder)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(8)
-        for index, fix in enumerate(correction.visible_fixes):
-            column.addWidget(self._fix_card(index, fix))
-        # Said out loud rather than silently cut: a list that stops without explanation reads as
-        # omnia having found that many, and the rest are on the card.
-        if correction.hidden_fixes:
-            count = correction.hidden_fixes
-            more = QLabel(
-                f"{count} more {'fix' if count == 1 else 'fixes'} — "
-                "all of them are kept if you save this."
-            )
-            more.setObjectName("lookupSubtitle")
-            more.setWordWrap(True)
-            column.addWidget(more)
-        column.addStretch(1)
-
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.Shape.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        area.setWidget(holder)
-        # Bounded so a phrase with a dozen fixes scrolls INSIDE the panel rather than pushing
-        # the rewrite — the thing the user most wants to see — off the bottom of the screen.
-        area.setMaximumHeight(300)
-        return area
-
-    def _fix_card(self, index: int, fix) -> QWidget:
-        """One change, its kind, and its reason behind a button."""
-        card = QFrame()
-        card.setObjectName("fixCard")
-        column = QVBoxLayout(card)
-        column.setContentsMargins(11, 9, 11, 10)
-        column.setSpacing(6)
-
-        change = QHBoxLayout()
-        change.setSpacing(6)
-        before = QLabel(fix.before)
-        before.setObjectName("fixBefore")
-        before.setWordWrap(True)
-        # Struck through, so "this was wrong" is visible without reading the colour — which a
-        # colour-blind reader cannot do, and which is the only other thing marking it.
-        font = before.font()
-        font.setStrikeOut(True)
-        before.setFont(font)
-        change.addWidget(before)
-        arrow = QLabel("→")
-        arrow.setObjectName("fixArrow")
-        change.addWidget(arrow)
-        after = QLabel("(removed)" if fix.is_deletion else fix.after)
-        after.setObjectName("fixAfter")
-        after.setWordWrap(True)
-        change.addWidget(after, 1)
-        column.addLayout(change)
-
-        meta = QHBoxLayout()
-        meta.setSpacing(8)
-        if fix.kind:
-            kind = QLabel(fix.kind)
-            kind.setObjectName("fixKind")
-            meta.addWidget(kind)
-        meta.addStretch(1)
-        if fix.why:
-            is_open = index in self._state.open_explanations
-            button = QPushButton("Hide" if is_open else "Why?")
-            button.setObjectName("correctAction")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(
-                lambda _checked=False, i=index: self._toggle_explanation(i)
-            )
-            meta.addWidget(button)
-        column.addLayout(meta)
-
-        if fix.why and index in self._state.open_explanations:
-            why = QLabel(fix.why)
-            why.setObjectName("fixWhy")
-            why.setWordWrap(True)
-            column.addWidget(why)
-        return card
 
     def _final(self, correction: Correction) -> QWidget:
         """The rewritten phrase, with the changed words marked, and a Copy button."""
@@ -501,58 +365,3 @@ class CorrectionPanel(QWidget):
         # widget — which Qt reports as a RuntimeError from a lambda nobody can trace.
         if button is self._copy_button:
             button.setText("Copy")
-
-    # -- placement -----------------------------------------------------------------------
-
-    def _present(self, position: tuple[int, int], fresh: bool = True) -> None:
-        """Size the panel to its content, anchor it near ``position``, and show it."""
-        fresh = fresh and not self.isVisible()
-        # Show the freshly built content BEFORE measuring: widgets added to an already-visible
-        # parent are not shown automatically, and QLayout ignores hidden children when computing
-        # a size hint — which collapses every state after the first to its margins alone.
-        if self._content is not None:
-            for child in self._content.findChildren(QWidget):
-                child.show()
-            self._content.show()
-        self.show()
-        self.setMinimumHeight(0)
-        self.setMaximumHeight(_MAX_HEIGHT)
-        layout = self.layout()
-        if layout is not None:
-            layout.activate()
-        self.adjustSize()
-        height = min(self.sizeHint().height(), _MAX_HEIGHT)
-        self.setFixedHeight(height)
-        self.move(*self._anchor(position, height))
-        self.raise_()
-        self._play_fade(fresh)
-        promote_over_all_apps(self, activate=True)
-        self.activateWindow()
-
-    def _play_fade(self, fresh: bool) -> None:
-        """Fade in on a fresh appearance; stay opaque on a re-render."""
-        if not fresh:
-            self.setWindowOpacity(1.0)
-            return
-        self._fade.stop()
-        self.setWindowOpacity(0.0)
-        self._fade.start()
-
-    def _anchor(self, position: tuple[int, int], height: int) -> tuple[int, int]:
-        """Place near ``position``, flipping/clamping so the panel stays on screen."""
-        x, y = position
-        x += _CURSOR_OFFSET
-        y += _CURSOR_OFFSET
-        screen = QGuiApplication.screenAt(self.mapToGlobal(self.rect().center()))
-        if screen is None:
-            screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return x, y
-        area = screen.availableGeometry()
-        if x + _WIDTH > area.right() - _SCREEN_MARGIN:
-            x = max(area.left() + _SCREEN_MARGIN, x - _WIDTH - _CURSOR_OFFSET * 2)
-        if y + height > area.bottom() - _SCREEN_MARGIN:
-            y = max(
-                area.top() + _SCREEN_MARGIN, area.bottom() - height - _SCREEN_MARGIN
-            )
-        return x, y

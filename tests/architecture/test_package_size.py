@@ -22,9 +22,7 @@ _PACKAGE = _ROOT / "omnia_desktop_clipper"
 _LIMIT = 7
 
 #: Packages still over the limit, with the module count they had when listed. Shrink only.
-_OVER_LIMIT: dict[str, int] = {
-    "omnia_desktop_clipper/ui": 13,
-}
+_OVER_LIMIT: dict[str, int] = {}
 
 
 def _packages() -> list[Path]:

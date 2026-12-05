@@ -17,6 +17,7 @@ import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from .browsers import is_browser
 
@@ -91,3 +92,25 @@ class Desktop(abc.ABC):
 
         point = QCursor.pos()
         return point.x(), point.y()
+
+    def promote_over_all_apps(self, widget: Any, *, activate: bool = False) -> None:
+        """Float ``widget``'s native window above every app, optionally focusing the clipper.
+
+        The clipper is a background tray app: while the user selects text in another app, a
+        plain Qt window — especially a ``Qt.Tool`` one — can be hidden behind that app. The two
+        callers need opposite focus behaviour, which is why ``activate`` is a parameter:
+
+        * the action pill must NOT activate — activating the clipper would make the source app
+          lose its selection, and the capture that runs on click would grab nothing;
+        * the lookup and correction panels SHOULD, because they are read, scrolled and dismissed
+          with Esc.
+
+        A no-op where the window system already keeps a ``WindowStaysOnTopHint`` window in front;
+        best-effort everywhere.
+
+        Args:
+            widget: A shown ``QWidget`` (its ``winId()`` must already exist).
+            activate: Take keyboard focus. Leave ``False`` for anything shown while the user is
+                working in another app and whose click must not disturb that app's selection.
+        """
+        return None  # elsewhere the stays-on-top hint is enough

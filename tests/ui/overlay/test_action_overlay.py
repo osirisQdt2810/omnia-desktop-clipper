@@ -20,7 +20,7 @@ from conftest import requires_qt_widgets
 # imported them first would raise at collection rather than skip. Hence the E402s.
 requires_qt_widgets()
 
-from omnia_desktop_clipper.ui.action_overlay import (  # noqa: E402
+from omnia_desktop_clipper.ui.overlay.action_overlay import (  # noqa: E402
     _BUTTON,
     _GAP,
     _PAD,
@@ -135,7 +135,7 @@ class TestThePillLandsOnScreen:
     def test_a_gesture_in_the_middle_is_left_where_it_was_put(self, qapp):
         # The clamp must not move a pill that was never in trouble: it would drift away from the
         # pointer for no reason, and the offset is what keeps it out from under the cursor.
-        from omnia_desktop_clipper.ui.pill_geometry import CURSOR_OFFSET
+        from omnia_desktop_clipper.ui.overlay.pill_geometry import CURSOR_OFFSET
 
         overlay = ActionOverlay(
             lambda: None, on_lookup=lambda: None, on_check=lambda: None

@@ -32,14 +32,11 @@ from .lookup.search import LookupClient
 from .platform import Desktop
 from .settings import Config, ConfigFile
 from .triggers import GlobalHotkey, GlobalMouseWatcher
-from .ui.action_overlay import ActionOverlay
-from .ui.correct_panel import CorrectionPanel
-from .ui.icon import plus_icon
+from .ui import CapturePopup, ClipperTray, SettingsDialog
+from .ui.correction_panel import CorrectionPanel
 from .ui.lookup_panel import LookupPanel
-from .ui.popup import CapturePopup
-from .ui.region_overlay import RegionSelectOverlay, grab_region
-from .ui.settings import SettingsDialog
-from .ui.tray import ClipperTray
+from .ui.overlay import ActionOverlay, RegionSelectOverlay, grab_region
+from .ui.style import plus_icon
 
 _TOAST_TITLE = "Omnia Desktop Clipper"
 _MAX_TOAST_WORD = 40

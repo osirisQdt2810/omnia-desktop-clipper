@@ -23,7 +23,7 @@ from conftest import requires_qt_widgets
 requires_qt_widgets()
 
 from omnia_desktop_clipper.lookup.phrase_check import to_correction  # noqa: E402
-from omnia_desktop_clipper.ui.correct_panel import CorrectionPanel  # noqa: E402
+from omnia_desktop_clipper.ui.correction_panel import CorrectionPanel  # noqa: E402
 
 _ANSWER = {
     "rewritten": "I went to the shop.",
@@ -338,7 +338,7 @@ class TestKeepingACorrection:
         assert "Saved." not in _said(panel)
 
     def test_a_panel_with_no_saver_offers_no_button(self, qapp):
-        from omnia_desktop_clipper.ui.correct_panel import CorrectionPanel
+        from omnia_desktop_clipper.ui.correction_panel import CorrectionPanel
 
         widget = CorrectionPanel(on_check=lambda *a: None)
         try:
