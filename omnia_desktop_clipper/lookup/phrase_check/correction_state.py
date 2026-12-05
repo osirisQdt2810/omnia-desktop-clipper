@@ -1,6 +1,6 @@
 """What the correction panel is showing, with no Qt in it.
 
-The same split :mod:`omnia_desktop_clipper.lookup.regeneration` makes, and for the same reason:
+The same split :mod:`omnia_desktop_clipper.lookup.regeneration.regeneration_state` makes, and for the same reason:
 the panel's *rules* — which explanation is open, whether an answer still belongs to the phrase
 on screen, how a rewrite renders with its changes marked — are exactly the parts worth testing,
 and testing them through a QApplication tests the wrong thing slowly.
@@ -18,7 +18,7 @@ import html
 from dataclasses import dataclass, field
 from typing import Optional
 
-from .check import MODES, SPOKEN, WRITTEN, Correction
+from .correction import MODES, SPOKEN, WRITTEN, Correction
 
 #: What the register buttons say. Short because it is a two-item switch, and a sentence on each
 #: would be longer than the thing it labels.

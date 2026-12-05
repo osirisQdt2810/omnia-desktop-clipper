@@ -18,9 +18,9 @@ Design notes (the parts that are decisions, not taste):
 * **The rewrite is shown marked, and copied plain.** What the user wants on the clipboard is a
   sentence they can paste; markers pasted into an email are worse than no button at all.
 
-Every decision about *what* to show is omnia's (see :mod:`omnia_desktop_clipper.lookup.check`),
+Every decision about *what* to show is omnia's (see :mod:`omnia_desktop_clipper.lookup.phrase_check`),
 and every decision about *when* — which answer is still wanted, which explanation is open — is
-made in :mod:`omnia_desktop_clipper.lookup.correction_state`, which has no Qt in it and is
+made in :mod:`omnia_desktop_clipper.lookup.phrase_check.correction_state`, which has no Qt in it and is
 tested without one. This module renders.
 """
 
@@ -41,9 +41,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..lookup.check import MODES, Correction
-from ..lookup.correction_state import (
+from ..lookup.phrase_check import (
     MODE_TOOLTIPS,
+    MODES,
+    Correction,
     CorrectionState,
     mode_label,
     rich_rewrite,

@@ -14,8 +14,6 @@ that into a skip. CI installs PyQt6 from requirements.txt; macOS and Windows run
 
 from __future__ import annotations
 
-import pytest
-
 from conftest import requires_qt_widgets
 
 # BEFORE the imports below, which is the whole point: they pull in QtWidgets, so a module that
@@ -28,14 +26,6 @@ from omnia_desktop_clipper.ui.action_overlay import (  # noqa: E402
     _PAD,
     ActionOverlay,
 )
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    from PyQt6.QtWidgets import QApplication
-
-    app = QApplication.instance() or QApplication([])
-    yield app
 
 
 def _expected(buttons: int) -> int:

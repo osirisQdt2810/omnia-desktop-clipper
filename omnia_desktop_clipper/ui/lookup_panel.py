@@ -17,7 +17,7 @@ Design notes (the parts that are decisions, not taste):
 
 Rendering only — every decision about *what* to show, and about what may be generated, is made
 by omnia's word-lookup plugin and arrives display-ready (see
-:mod:`omnia_desktop_clipper.lookup.client`).
+:mod:`omnia_desktop_clipper.lookup.search`).
 """
 
 from __future__ import annotations
@@ -39,9 +39,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..lookup.client import LookupCardView, LookupFieldView, LookupView
-from ..lookup.generate import GenerateOutcome
-from ..lookup.regeneration import SPIN_FRAMES, RegenerationState
+from ..lookup.regeneration import SPIN_FRAMES, GenerateOutcome, RegenerationState
+from ..lookup.search import LookupCardView, LookupFieldView, LookupView
 from . import theme
 from .audio import play_bytes
 from .flow_layout import flow_widget
@@ -500,8 +499,9 @@ class LookupPanel(QWidget):
         fade.setStyleSheet(
             "QFrame#scrollFade { border: none; background: qlineargradient("
             "x1:0, y1:0, x2:0, y2:1,"
-            f" stop:0 {theme.rgba(colors.bg, 0.0)}, stop:1 {theme.rgba(colors.bg, 1.0)}); }}"
-            .replace("}}", "}")
+            f" stop:0 {theme.rgba(colors.bg, 0.0)}, stop:1 {theme.rgba(colors.bg, 1.0)}); }}".replace(
+                "}}", "}"
+            )
         )
 
         def reposition() -> None:
@@ -644,10 +644,11 @@ class LookupPanel(QWidget):
 
             for name in filenames:
                 self._request_media(
-                    name, lambda data, target=layout, cb=done: (
+                    name,
+                    lambda data, target=layout, cb=done: (
                         self._place_image(target, data),
                         cb(),
-                    )
+                    ),
                 )
 
         button.clicked.connect(load)
@@ -741,7 +742,7 @@ class LookupPanel(QWidget):
 
         Args:
             note_id: The note the answer is about.
-            outcome: A :class:`~omnia_desktop_clipper.lookup.generate.GenerateOutcome` (typed
+            outcome: A :class:`~omnia_desktop_clipper.lookup.regeneration.GenerateOutcome` (typed
                 ``object`` because it crosses a Qt signal).
         """
         if self._view is None or not isinstance(outcome, GenerateOutcome):
@@ -909,7 +910,9 @@ class LookupPanel(QWidget):
         if x + _WIDTH > area.right() - _SCREEN_MARGIN:
             x = max(area.left() + _SCREEN_MARGIN, x - _WIDTH - _CURSOR_OFFSET * 2)
         if y + height > area.bottom() - _SCREEN_MARGIN:
-            y = max(area.top() + _SCREEN_MARGIN, area.bottom() - height - _SCREEN_MARGIN)
+            y = max(
+                area.top() + _SCREEN_MARGIN, area.bottom() - height - _SCREEN_MARGIN
+            )
         return x, y
 
     # -- actions -------------------------------------------------------------------------
