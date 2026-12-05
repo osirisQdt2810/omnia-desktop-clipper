@@ -37,7 +37,7 @@ def requires_qt_widgets() -> None:
     Qt, and it is what these tests want anyway. Nothing on screen is being looked at.
 
     Note the rule this sits beside rather than replaces: the geometry that actually matters
-    (:mod:`omnia_desktop_clipper.ui.pill_geometry`) is pure and is checked on every platform on
+    (:mod:`omnia_desktop_clipper.ui.overlay.pill_geometry`) is pure and is checked on every platform on
     every run. What is skipped where Qt will not load is the thin widget layer over it.
     """
     # setdefault, so a run that deliberately asks for a real platform still gets one.
