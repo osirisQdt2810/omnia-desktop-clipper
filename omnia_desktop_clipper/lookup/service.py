@@ -8,7 +8,7 @@ Three behaviours matter beyond "don't block":
 
 * **Generation guard.** Selecting a second word while the first request is in flight must never
   render the first word's card. Each request carries a generation number and stale replies are
-  dropped (see :class:`~omnia_desktop_clipper.lookup.guard.GenerationGuard`).
+  dropped (see :class:`~omnia_desktop_clipper.lookup.generation_guard.GenerationGuard`).
 * **Probe vs full lookup.** The overlay asks for a cheap "does this exist, and how many?" before
   the user clicks; the panel asks for the whole thing. Both share one client and one guard.
 * **Regeneration.** The same service, a different route: slow, mutating, and answered
@@ -27,14 +27,14 @@ from typing import Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from .check import CheckClient, CheckError
-from .client import LookupClient, LookupUnavailableError, LookupView
-from .generate import GenerateClient, GenerateError
-from .guard import GenerationGuard
+from .generation_guard import GenerationGuard
+from .phrase_check import CheckClient, CheckError
+from .regeneration import GenerateClient, GenerateError
+from .search import LookupClient, LookupUnavailableError, LookupView
 
 
 class LookupService(QObject):
-    """Threaded front end to :class:`~omnia_desktop_clipper.lookup.client.LookupClient`."""
+    """Threaded front end to :class:`~omnia_desktop_clipper.lookup.search.LookupClient`."""
 
     # (word, view) — a completed lookup, on the Qt main thread.
     finished = pyqtSignal(str, object)

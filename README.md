@@ -249,45 +249,64 @@ original clipboard. For text you can't select, use the **OCR** path.
 
 ## Development
 
-The **pure** modules — `config.py`, `anki.py`, `capture/base.py`, `capture/context.py` (the
-`sentence_around` helper + the fallback provider), `capture/ocr.py` (`RegionOcrCapture` +
-`boxes_to_reading_order`), `capture/gesture.py` (the double-click / drag-select detector),
-`mouse_watcher.py`, and the injectable core of `capture/clipboard.py` — import **no
-PyQt6/pynput/rapidocr/pyobjc at module load**, so their tests run headless in a plain virtualenv.
-The heavy deps are imported lazily inside the backends and only exercised at runtime; the UI /
-hotkey / overlay modules import PyQt6 at the top and are not imported during test collection.
+Pure logic is kept apart from the Qt / pynput / pyobjc glue: the capture rule, the config, the
+AnkiConnect and lookup clients, the context search, the PDF parsing, the pill geometry and the
+panels' state import **no PyQt6 widgets, pynput, rapidocr or pyobjc at module load**, so their
+tests run on every platform. The heavy deps are imported lazily inside the backends. Packages
+that mix the two hand out their Qt classes lazily, so importing the pure half never needs
+`QtWidgets`; the widget tests skip where it cannot load (a headless Linux runner).
 
 ```bash
-python -m pytest tests -q     # headless: no PyQt6/pynput/rapidocr/pyobjc needed
+python -m pytest tests -q
 ```
 
-### Structure
+### Code layout
+
+One package per responsibility, at most seven modules each; each package's `__init__.py` says
+what it is for and re-exports its public names. `tests/` mirrors this tree
+(`tests/<package>/test_<module>.py`), and `tests/architecture/` keeps both rules — plus every
+internal import path — checked.
 
 ```
-omnia-desktop-clipper/
-├── omnia_desktop_clipper/
-│   ├── __main__.py        # entry: QApplication + tray + hotkeys + event loop
-│   ├── app.py             # ClipperApp: wires everything (selection + OCR paths)
-│   ├── config.py          # Config dataclass + load()/save()  (PURE)
-│   ├── anki.py            # AnkiConnectClient: addNote + deck/model/field lists  (PURE)
-│   ├── platform.py        # config_dir() (pure) + cursor_pos() (lazy Qt)
-│   ├── hotkey.py          # GlobalHotkey (pynput, runtime only)
-│   ├── mouse_watcher.py   # GlobalMouseWatcher: mouse hook -> gesture -> "+"  (pynput, runtime)
-│   ├── capture/
-│   │   ├── base.py        # SelectionCapture ABC  (PURE)
-│   │   ├── clipboard.py   # ClipboardCapture (injectable core + Qt/pynput backends)
-│   │   ├── context.py     # ContextProvider: macOS Accessibility + fallback  (PURE core)
-│   │   ├── gesture.py     # SelectionGestureDetector: double-click / drag-select  (PURE)
-│   │   └── ocr.py         # OcrEngine/RapidOcrEngine + RegionOcrCapture  (PURE core)
-│   └── ui/
-│       ├── tray.py            # QSystemTrayIcon + menu
-│       ├── popup.py           # CapturePopup (word + context near the cursor)
-│       ├── plus_overlay.py    # PlusOverlay: floating "+" near the cursor
-│       ├── settings.py        # SettingsDialog (AnkiConnect-backed dropdowns)
-│       └── region_overlay.py  # drag-select overlay + screen-region grab (OCR)
-├── tests/                 # headless: config / anki / clipboard / context / ocr
-├── requirements.txt
-└── pyproject.toml
+omnia_desktop_clipper/
+├── __main__.py         # entry: QApplication + ClipperApp + event loop
+├── app/                # the application: what wires everything, and what each capture does
+│   ├── clipper_app.py        # ClipperApp: builds and wires the parts, applies Settings
+│   ├── trigger_bridge.py     # TriggerBridge: hotkeys + mouse hook -> Qt main thread
+│   ├── capture_controller.py # CaptureController: hotkey / OCR / gesture capture -> one gate
+│   ├── capture_action.py     # CaptureAction: add now, ask first, or drop  (pure)
+│   ├── lookup_controller.py  # LookupController: the lookup + correction panels and their service
+│   └── mac_accessibility.py  # MacAccessibility: AX trust, grant prompt, AX warm-up (macOS)
+├── triggers/           # GlobalHotkey, GlobalMouseWatcher (pynput), SelectionGestureDetector (pure)
+├── capture/            # selection -> word + context
+│   ├── selection_capture.py  # SelectionCapture: the seam
+│   ├── clipboard/      # ClipboardCapture (pure core) + Qt clipboard, settle, pynput emitter
+│   ├── context/        # ContextProvider seam, sentence trimming, the shared AX search
+│   │   ├── macos/      # MacAXContextProvider, AccessibilityWarmer
+│   │   └── windows/    # WindowsUIAContextProvider (UI Automation)
+│   ├── pdf/            # read the sentence out of the PDF: location, engine, reader, Windows locator
+│   └── ocr/            # RegionOcrCapture + RapidOcrEngine
+├── lookup/             # asking omnia (it decides, the clipper renders)
+│   ├── search/         # LookupClient + its views                     (/lookup, /media)
+│   ├── regeneration/   # GenerateClient, GenerateOutcome, RegenerationState  (/generate)
+│   ├── phrase_check/   # CheckClient, Correction, CorrectionState     (/check, /check/save)
+│   ├── http.py         # the JSON POST transport two of them share
+│   ├── generation_guard.py   # which late answers are still wanted
+│   └── service.py      # LookupService: every request off the Qt main thread
+├── ui/                 # the windows
+│   ├── overlay/        # ActionOverlay (the "+" pill) + pill geometry, OCR region overlay
+│   ├── popover.py      # Popover: the anchored, fading window both panels are
+│   ├── lookup_panel/   # LookupPanel + card header, field list, media, panel state
+│   ├── correction_panel/     # CorrectionPanel + fix list
+│   ├── style/          # theme, icons, flow layout
+│   ├── capture_popup.py      # the confirm popup
+│   ├── settings_dialog.py    # Settings (AnkiConnect-backed pickers)
+│   └── tray.py         # tray icon, menu, toasts
+├── audio/              # AudioPlayer: MciPlayer (Windows, in-process), CliPlayer (afplay / paplay …)
+├── platform/           # Desktop: config dir, frontmost app, cursor, floating windows — one subclass per OS
+├── settings/           # Config + ConfigFile (config.json)
+├── anki/               # AnkiConnectClient (+ errors, default transport)
+└── lazy_exports.py     # LazyExports: Qt-backed re-exports on first use
 ```
 
 ### Roadmap

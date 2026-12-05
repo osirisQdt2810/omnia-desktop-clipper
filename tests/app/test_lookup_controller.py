@@ -1,0 +1,120 @@
+"""Tests for ``LookupController``: the panels open for the pending selection, and nothing else.
+
+What is checked is the routing the tray app used to do inline: a magnifier hint is only shown
+for the word still on screen, a new selection dismisses both panels and abandons a check, and a
+click with no selection opens nothing. No request reaches the network — the service's own
+signals are emitted directly.
+
+Skipped where ``QtWidgets`` cannot load (the controller builds both panels).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from conftest import requires_qt_widgets
+
+# BEFORE the imports below: they pull in QtWidgets. Hence the E402s.
+requires_qt_widgets()
+
+from omnia_desktop_clipper.app import LookupController  # noqa: E402
+from omnia_desktop_clipper.settings import Config  # noqa: E402
+
+
+class _Capture:
+    def __init__(self, word=""):
+        self.pending_word = word
+        self.gesture_pos = (100, 100)
+        self.added = 0
+
+    def add_pending(self):
+        self.added += 1
+
+
+@pytest.fixture
+def make(qapp):
+    made = []
+
+    def build(word=""):
+        capture = _Capture(word)
+        controller = LookupController(
+            # Port 9 (discard): nothing here may reach a real service.
+            config=Config(lookup_url="http://127.0.0.1:9"),
+            client=None,
+            notify=lambda *_args: None,
+            capture=capture,
+        )
+        hints: list = []
+        controller.hint.connect(lambda count, w: hints.append((count, w)))
+        made.append(controller)
+        return controller, hints
+
+    yield build
+    for controller in made:
+        controller._lookup_panel.hide()
+        controller._correction_panel.hide()
+
+
+class TestTheMagnifierHint:
+    def test_a_probe_for_the_word_on_screen_is_shown(self, make) -> None:
+        controller, hints = make("fox")
+
+        controller._service.probed.emit("fox", 3)
+
+        assert hints == [(3, "fox")]
+
+    def test_an_unknown_count_is_the_neutral_look(self, make) -> None:
+        controller, hints = make("fox")
+
+        controller._service.probed.emit("fox", -1)
+
+        assert hints == [(None, "fox")]
+
+    def test_a_probe_for_a_word_the_user_left_is_dropped(self, make) -> None:
+        controller, hints = make("cat")
+
+        controller._service.probed.emit("fox", 3)
+
+        assert hints == []
+
+
+class TestOpeningThePanels:
+    def test_with_no_selection_nothing_opens(self, make) -> None:
+        controller, _hints = make("")
+
+        controller.open_lookup()
+        controller.open_check()
+
+        assert not controller._lookup_panel.isVisible()
+        assert not controller._correction_panel.isVisible()
+
+    def test_opening_the_check_closes_the_lookup(self, make) -> None:
+        controller, _hints = make("fox")
+        controller._lookup_panel.show_loading("fox", (100, 100))
+
+        controller.open_check()
+
+        assert not controller._lookup_panel.isVisible()
+        assert controller._correction_panel.isVisible()
+
+    def test_a_new_selection_dismisses_both(self, make) -> None:
+        controller, _hints = make("fox")
+        controller.open_check()
+
+        controller.dismiss()
+
+        assert not controller._lookup_panel.isVisible()
+        assert not controller._correction_panel.isVisible()
+
+
+class TestNewSettings:
+    def test_a_new_lookup_url_builds_a_new_service(self, make) -> None:
+        controller, _hints = make("fox")
+        before = controller._service
+
+        controller.update(Config(lookup_url="http://127.0.0.1:9"), None)
+        same_url = controller._service
+        controller.update(Config(lookup_url="http://127.0.0.1:10"), None)
+
+        assert same_url is before
+        assert controller._service is not before
