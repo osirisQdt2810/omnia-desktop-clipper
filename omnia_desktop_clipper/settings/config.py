@@ -1,26 +1,19 @@
-"""Configuration model + JSON load/save.
+"""The configuration model: every user-editable setting, with its default.
 
-Pure module: no PyQt6/pynput imports, so it unit-tests headless. The on-disk
-format is a small JSON object in the per-OS config directory (see
-:func:`platform.config_dir`). Loading is defensive — unknown keys are ignored,
-missing keys fall back to defaults, and ``field_map`` is deep-merged over the
-defaults (mirroring the web clipper's partial-map behaviour).
+Pure module: no PyQt6/pynput imports, so it unit-tests headless. Building a :class:`Config` from
+a parsed file is defensive — unknown keys are ignored, missing keys fall back to defaults, and
+``field_map`` is deep-merged over the defaults (mirroring the web clipper's partial-map
+behaviour). Reading and writing the file is :class:`~.config_file.ConfigFile`'s job.
 """
 
 from __future__ import annotations
 
-import json
-import os
 import sys
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
-
-from .platform import config_dir
 
 # The tag the Omnia add-on's IntegrationGateway keys on to auto-generate a note.
 _AUTOGEN_TAG = "omnia-autogen"
-_CONFIG_FILENAME = "config.json"
 
 
 def default_hotkey(platform_name: str | None = None) -> str:
@@ -163,55 +156,7 @@ class Config:
             enabled=_as_bool(data.get("enabled"), base.enabled),
             lookup_enabled=_as_bool(data.get("lookup_enabled"), base.lookup_enabled),
             lookup_url=_as_str(data.get("lookup_url"), base.lookup_url),
-            skip_in_browsers=_as_bool(data.get("skip_in_browsers"), base.skip_in_browsers),
+            skip_in_browsers=_as_bool(
+                data.get("skip_in_browsers"), base.skip_in_browsers
+            ),
         )
-
-
-def config_file(directory: Path | None = None) -> Path:
-    """Return the full path to ``config.json`` (in ``directory`` or the OS dir)."""
-    directory = config_dir() if directory is None else directory
-    return directory / _CONFIG_FILENAME
-
-
-def load(path: Path | None = None) -> Config:
-    """Load the config from ``path`` (or the OS config file), or return defaults.
-
-    A missing file yields a default :class:`Config`. A present file is parsed as
-    JSON and merged over the defaults.
-
-    Args:
-        path: The file to read. Defaults to the per-OS config file.
-
-    Returns:
-        The loaded (or default) :class:`Config`.
-    """
-    path = config_file() if path is None else path
-    if not path.exists():
-        return Config()
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-        # A corrupt/truncated/unreadable config must NOT brick startup — a mid-write crash or a
-        # hand-edit typo falls back to defaults rather than raising through ClipperApp.__init__.
-        return Config()
-    return Config.from_dict(raw if isinstance(raw, Mapping) else {})
-
-
-def save(config: Config, path: Path | None = None) -> None:
-    """Write ``config`` as pretty JSON to ``path`` (or the OS config file).
-
-    Parent directories are created as needed.
-
-    Args:
-        config: The config to persist.
-        path: The file to write. Defaults to the per-OS config file.
-    """
-    path = config_file() if path is None else path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(config.to_dict(), indent=2, ensure_ascii=False)
-    # Atomic write: a crash/power-loss mid-write must not truncate config.json to a corrupt state
-    # (which load() would then have to fall back from). Write a sibling temp file, then os.replace
-    # — atomic on macOS/Windows/Linux — so the live file is only ever the previous or the new one.
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(payload + "\n", encoding="utf-8")
-    os.replace(tmp, path)

@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..anki import AnkiConnectClient
-from ..config import Config
+from ..settings import Config
 
 _NONE_LABEL = "(none)"
 _T = TypeVar("_T")
@@ -64,9 +64,7 @@ class SettingsDialog(QDialog):
             "Tag notes 'omnia-autogen' so Omnia auto-generates the card"
         )
         self._autogen_check.setChecked(config.autogen)
-        self._auto_add_check = QCheckBox(
-            "Add straight away, without the confirm popup"
-        )
+        self._auto_add_check = QCheckBox("Add straight away, without the confirm popup")
         self._auto_add_check.setChecked(config.auto_add)
         self._auto_add_check.setToolTip(
             "The capture gesture is already deliberate, so the popup asks you to confirm a "

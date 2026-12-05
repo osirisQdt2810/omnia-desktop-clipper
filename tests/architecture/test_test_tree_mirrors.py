@@ -27,15 +27,10 @@ _EXEMPT_DIRS = {"architecture"}
 #: Flat test files not yet moved to their mirrored place. Shrink only.
 _LEGACY: set[str] = {
     "test_action_overlay.py",
-    "test_anki.py",
-    "test_anki_fetch.py",
     "test_audio.py",
-    "test_browsers.py",
     "test_capture_flow.py",
-    "test_config.py",
     "test_correct_panel.py",
     "test_pill_geometry.py",
-    "test_platform.py",
     # The other way round: its source is still the flat ui/lookup_panel.py.
     "ui/lookup_panel/test_lookup_panel.py",
 }

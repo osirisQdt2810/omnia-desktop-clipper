@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnia_desktop_clipper.browsers import is_browser
+from omnia_desktop_clipper.platform import is_browser
 
 
 @pytest.mark.parametrize(

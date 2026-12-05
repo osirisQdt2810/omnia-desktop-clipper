@@ -1,7 +1,8 @@
-"""Tests for the pure ``anki`` module using a mock transport.
+"""Tests for ``AnkiConnectClient`` using a mock transport.
 
 The fake transport records every request and returns canned results keyed by
-action, so we can assert the exact createDeck/addNote payloads without a network.
+action, so we can assert the exact createDeck/addNote payloads without a network —
+and the list-fetch methods that populate the settings pickers.
 """
 
 from __future__ import annotations
@@ -161,3 +162,39 @@ class TestAddNote:
             client.add_note(
                 "w", "c", deck="D", model="M", field_map={"word": "Front"}, tags=["t"]
             )
+
+
+def _fetch_client(responses: dict[str, object]):
+    calls: list[dict] = []
+
+    def transport(url: str, request: dict) -> dict:
+        calls.append(request)
+        return {"result": responses.get(request["action"]), "error": None}
+
+    return AnkiConnectClient("http://x", transport=transport), calls
+
+
+class TestListFetch:
+    def test_deck_names(self) -> None:
+        client, calls = _fetch_client({"deckNames": ["A", "B", "Default"]})
+        assert client.deck_names() == ["A", "B", "Default"]
+        assert calls[0]["action"] == "deckNames"
+
+    def test_model_names(self) -> None:
+        client, _ = _fetch_client({"modelNames": ["Basic", "Cloze"]})
+        assert client.model_names() == ["Basic", "Cloze"]
+
+    def test_model_field_names(self) -> None:
+        client, _ = _fetch_client({"modelFieldNames": ["Front", "Back"]})
+        assert client.model_field_names("Basic") == ["Front", "Back"]
+
+    def test_model_field_names_is_cached(self) -> None:
+        client, calls = _fetch_client({"modelFieldNames": ["Front", "Back"]})
+        client.model_field_names("Basic")
+        client.model_field_names("Basic")
+        queries = [c for c in calls if c["action"] == "modelFieldNames"]
+        assert len(queries) == 1  # second call served from cache
+
+    def test_non_list_result_is_empty(self) -> None:
+        client, _ = _fetch_client({"deckNames": None})
+        assert client.deck_names() == []

@@ -18,21 +18,19 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from . import config as config_module
-from . import platform as platform_helpers
 from .anki import AnkiConnectClient, AnkiConnectError
-from .browsers import is_browser
 from .capture import SelectionCapture
 from .capture.clipboard import ClipboardCapture
 from .capture.context import ContextProvider
 from .capture.context.macos import AccessibilityWarmer
 from .capture.ocr import RapidOcrEngine, RegionOcrCapture
 from .capture_flow import CaptureAction
-from .config import Config
 from .lookup import LookupService
 from .lookup.phrase_check import CheckClient
 from .lookup.regeneration import GenerateClient
 from .lookup.search import LookupClient
+from .platform import Desktop
+from .settings import Config, ConfigFile
 from .triggers import GlobalHotkey, GlobalMouseWatcher
 from .ui.action_overlay import ActionOverlay
 from .ui.correct_panel import CorrectionPanel
@@ -113,7 +111,9 @@ class ClipperApp(QObject):
         self._app.setWindowIcon(
             plus_icon()
         )  # dock / window icon matches the tray + web clipper
-        self._config: Config = config_module.load()
+        self._desktop = Desktop.for_platform()
+        self._config_file = ConfigFile()
+        self._config: Config = self._config_file.load()
         self._client = self._build_client()
         self._capture: SelectionCapture = ClipboardCapture.for_desktop(
             use_command_key=sys.platform == "darwin"
@@ -280,7 +280,7 @@ class ClipperApp(QObject):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         new_config = dialog.result_config()
-        config_module.save(new_config)
+        self._config_file.save(new_config)
         self._apply_config(new_config)
 
     def _confirm_and_add(self, word: str, context: str) -> None:
@@ -369,7 +369,7 @@ class ClipperApp(QObject):
         if enabled == self._config.enabled:
             return
         self._config.enabled = enabled
-        config_module.save(self._config)
+        self._config_file.save(self._config)
         self._sync_listeners()
 
     def _on_hotkey(self) -> None:
@@ -404,9 +404,7 @@ class ClipperApp(QObject):
             return
         if self._capture_is_busy():
             return  # a second gesture landed inside the first capture's settle
-        if self._config.skip_in_browsers and is_browser(
-            platform_helpers.frontmost_app_id()
-        ):
+        if self._config.skip_in_browsers and self._desktop.browser_in_front():
             # The web clipper owns browsers: it reads the DOM, so it gets the exact sentence AND
             # the whole paragraph plus the page URL — more than accessibility can give here — and
             # showing both would put two "+" buttons on screen.
@@ -466,7 +464,7 @@ class ClipperApp(QObject):
         """
         if sys.platform != "darwin":
             return
-        self._warmer.ensure(platform_helpers.frontmost_pid())
+        self._warmer.ensure(self._desktop.frontmost_pid())
 
     def _on_check_clicked(self) -> None:
         """The wand was clicked: open the correction panel (waiting) and run the check."""
@@ -628,7 +626,7 @@ class ClipperApp(QObject):
     def _cursor_pos(self) -> tuple[int, int] | None:
         """Return the cursor position for popup placement (best-effort)."""
         try:
-            return platform_helpers.cursor_pos()
+            return self._desktop.cursor_pos()
         except (RuntimeError, ImportError):
             return None
 
