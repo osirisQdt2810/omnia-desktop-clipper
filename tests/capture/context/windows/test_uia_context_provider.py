@@ -699,7 +699,6 @@ class TestThePdfFallback:
         extracted every page of a 300-page document on the Qt main thread.
         """
         import omnia_desktop_clipper.capture.pdf.windows_pdf as windows_pdf
-        import omnia_desktop_clipper.platform as platform_module
         from omnia_desktop_clipper.capture.pdf import PdfTextReader
 
         document = tmp_path / "sample.pdf"
@@ -711,14 +710,14 @@ class TestThePdfFallback:
         provider._top_level_window = lambda _element: _Node(title)  # type: ignore[method-assign]
         provider._pdf_reader = PdfTextReader(_FakeEngine(pages))
         # monkeypatch, not a bare assignment: a rebound module global outlives the test and
-        # the next one to touch frontmost_pid then passes or fails by collection order, with
+        # the next one to touch open_pdf_for then passes or fails by collection order, with
         # the cause nowhere near the failure.
         monkeypatch.setattr(
             windows_pdf,
             "open_pdf_for",
             lambda _pid, _title, _timeout=None: str(document),
         )
-        monkeypatch.setattr(platform_module, "frontmost_pid", lambda: pid)
+        monkeypatch.setattr(provider._desktop, "frontmost_pid", lambda: pid)
         return provider
 
     def test_it_reads_the_sentence_out_of_the_document(

@@ -14,76 +14,18 @@ clipper uses:
 
 from __future__ import annotations
 
-import json
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from .errors import AnkiConnectError, AnkiConnectProtocolError
+from .transport import urllib_transport
+
 ANKICONNECT_VERSION = 6
-_DEFAULT_TIMEOUT_SECONDS = 10.0
+
 
 # A transport takes (url, request_dict) and returns the parsed response dict.
 # Injecting it keeps the client testable with a mock and free of a hard HTTP dep.
 Transport = Callable[[str, "dict[str, Any]"], "dict[str, Any]"]
-
-
-class AnkiConnectError(Exception):
-    """Base error for any AnkiConnect interaction failure."""
-
-
-class AnkiConnectProtocolError(AnkiConnectError):
-    """AnkiConnect returned a non-null ``error`` for a request."""
-
-
-class AnkiConnectTransportError(AnkiConnectError):
-    """AnkiConnect could not be reached (connection / HTTP / decode failure)."""
-
-
-def _urllib_transport(url: str, request: dict[str, Any]) -> dict[str, Any]:
-    """Default transport: POST ``request`` as JSON via stdlib ``urllib``.
-
-    Args:
-        url: The AnkiConnect endpoint URL.
-        request: The request body to serialise as JSON.
-
-    Returns:
-        The parsed JSON response dict.
-
-    Raises:
-        AnkiConnectTransportError: On an unsupported URL scheme, a connection
-            failure, or a non-JSON / unexpected response.
-    """
-    if not url.startswith(("http://", "https://")):
-        raise AnkiConnectTransportError(f"Unsupported AnkiConnect URL scheme: {url!r}")
-    payload = json.dumps(request).encode("utf-8")
-    http_request = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(
-            http_request, timeout=_DEFAULT_TIMEOUT_SECONDS
-        ) as response:
-            body = response.read()
-    except (urllib.error.URLError, OSError) as exc:
-        raise AnkiConnectTransportError(
-            f"Could not reach AnkiConnect at {url}. Make sure Anki is running with "
-            f"the AnkiConnect add-on. Underlying error: {exc}"
-        ) from exc
-    try:
-        decoded = json.loads(body.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise AnkiConnectTransportError(
-            "AnkiConnect returned a non-JSON response."
-        ) from exc
-    if not isinstance(decoded, dict):
-        raise AnkiConnectTransportError(
-            "AnkiConnect returned an unexpected response shape."
-        )
-    return decoded
 
 
 def _first_nonempty(values: Iterable[str]) -> str:
@@ -115,7 +57,7 @@ class AnkiConnectClient:
         """
         self._url = url
         self._api_key = api_key
-        self._transport = transport if transport is not None else _urllib_transport
+        self._transport = transport if transport is not None else urllib_transport
         # Cache modelFieldNames per model so we don't re-query on every add.
         self._field_cache: dict[str, list[str]] = {}
 

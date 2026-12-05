@@ -41,6 +41,7 @@ import re
 import time
 from typing import Any, Optional
 
+from ....platform import WindowsDesktop
 from ...pdf import (
     PdfTextReader,
     is_pdf,
@@ -115,6 +116,9 @@ class WindowsUIAContextProvider(ContextProvider):
         # Caches the opened PDF between captures; re-opening a 90-page document each time would
         # be wasteful, and the reader keys on mtime so an edited file is still re-read.
         self._pdf_reader = PdfTextReader()
+        # Which process owns the foreground window -- the PDF route asks WMI for its command
+        # line. The same answer the browser hand-off uses, so the two cannot disagree.
+        self._desktop = WindowsDesktop()
 
     # -- COM plumbing -------------------------------------------------------------------------
 
@@ -388,13 +392,11 @@ class WindowsUIAContextProvider(ContextProvider):
         what they were looking at. macOS gets that page from the window title and so does this;
         the difference is only where the FILE comes from (see :mod:`~omnia_desktop_clipper.capture.pdf.windows_pdf`).
         """
-        from ....platform import frontmost_pid
         from ...pdf.windows_pdf import open_pdf_for
 
         if self._out_of_time():
             return ""
         try:
-            from ....platform import frontmost_pid
             from ...pdf.windows_pdf import open_pdf_for, pdf_name_from_title
 
             automation, _module = self._uia()
@@ -406,7 +408,7 @@ class WindowsUIAContextProvider(ContextProvider):
             if window is None:
                 return ""
             title = str(window.CurrentName or "")
-            pid = frontmost_pid()
+            pid = self._desktop.frontmost_pid()
             # The CHEAPEST question next: is this even a PDF window? A regex decides it, while
             # the page scan below walks the window tree with cross-process calls per node.
             if not title or not pid or not pdf_name_from_title(title):

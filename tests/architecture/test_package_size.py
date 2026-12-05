@@ -23,7 +23,6 @@ _LIMIT = 7
 
 #: Packages still over the limit, with the module count they had when listed. Shrink only.
 _OVER_LIMIT: dict[str, int] = {
-    "omnia_desktop_clipper": 8,
     "omnia_desktop_clipper/ui": 13,
 }
 

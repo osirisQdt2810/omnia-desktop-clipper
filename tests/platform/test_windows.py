@@ -1,4 +1,4 @@
-"""Tests for :mod:`omnia_desktop_clipper.platform` (the per-OS helpers).
+"""Tests for :class:`~omnia_desktop_clipper.platform.WindowsDesktop` (the Win32 answers).
 
 ``frontmost_app_id`` lived under the browser tests because it feeds ``is_browser`` and there
 was nowhere else to put it. It is a different module with a different failure surface -- Win32
@@ -6,6 +6,8 @@ calls that can be refused, return no window, or overflow a buffer -- so it gets 
 """
 
 from __future__ import annotations
+
+from omnia_desktop_clipper.platform import WindowsDesktop
 
 
 class TestWindowsFrontmostProcessName:
@@ -21,8 +23,6 @@ class TestWindowsFrontmostProcessName:
         monkeypatch, *, hwnd=1234, pid=99, handle=7, image=None, query_ok=True
     ):
         import ctypes
-
-        from omnia_desktop_clipper import platform as platform_module
 
         class _Fn:
             def __init__(self, result, side_effect=None):
@@ -58,25 +58,22 @@ class TestWindowsFrontmostProcessName:
             kernel32 = _Kernel32()
 
         monkeypatch.setattr(ctypes, "windll", _Windll(), raising=False)
-        monkeypatch.setattr(platform_module.sys, "platform", "win32")
         return closed
 
     def test_it_returns_the_lowercased_basename_of_the_full_path(self, monkeypatch):
-        from omnia_desktop_clipper.platform import frontmost_app_id
 
         self._fake_windll(
             monkeypatch, image=r"C:\Program Files\Google\Chrome\Application\CHROME.EXE"
         )
 
-        assert frontmost_app_id() == "chrome.exe"
+        assert WindowsDesktop().frontmost_app_id() == "chrome.exe"
 
     def test_no_foreground_window_is_not_a_browser(self, monkeypatch):
         """A locked screen or a desktop switch has no foreground window; the "+" must keep working."""
-        from omnia_desktop_clipper.platform import frontmost_app_id
 
         self._fake_windll(monkeypatch, hwnd=0)
 
-        assert frontmost_app_id() == ""
+        assert WindowsDesktop().frontmost_app_id() == ""
 
     def test_a_refused_open_process_is_not_a_browser(self, monkeypatch):
         """An ELEVATED foreground app refuses OpenProcess to an ordinary one.
@@ -84,26 +81,23 @@ class TestWindowsFrontmostProcessName:
         Returning "" there is deliberate: it means "not a browser", which keeps the desktop "+"
         working over an admin window rather than silently disabling it.
         """
-        from omnia_desktop_clipper.platform import frontmost_app_id
 
         self._fake_windll(monkeypatch, handle=0)
 
-        assert frontmost_app_id() == ""
+        assert WindowsDesktop().frontmost_app_id() == ""
 
     def test_a_failed_query_is_not_a_browser(self, monkeypatch):
-        from omnia_desktop_clipper.platform import frontmost_app_id
 
         self._fake_windll(monkeypatch, query_ok=False, image="chrome.exe")
 
-        assert frontmost_app_id() == ""
+        assert WindowsDesktop().frontmost_app_id() == ""
 
     def test_the_process_handle_is_always_closed(self, monkeypatch):
         """A handle leaked once per double-click adds up over a session."""
-        from omnia_desktop_clipper.platform import frontmost_app_id
 
         closed = self._fake_windll(monkeypatch, image="notepad.exe")
 
-        frontmost_app_id()
+        WindowsDesktop().frontmost_app_id()
 
         assert closed == [7]
 
@@ -115,8 +109,6 @@ class TestWindowsFrontmostProcessName:
         """
         import ctypes
 
-        from omnia_desktop_clipper.platform import frontmost_app_id
-
         sizes: list[int] = []
         self._fake_windll(monkeypatch, image="chrome.exe")
         original = ctypes.create_unicode_buffer
@@ -125,9 +117,9 @@ class TestWindowsFrontmostProcessName:
             sizes.append(size)
             return original(size)
 
-        # platform.py imports ctypes INSIDE the function, so patching the module itself is
+        # windows.py imports ctypes INSIDE the method, so patching the module itself is
         # what the call actually sees.
         monkeypatch.setattr(ctypes, "create_unicode_buffer", spy)
-        frontmost_app_id()
+        WindowsDesktop().frontmost_app_id()
 
         assert sizes and max(sizes) > 260
