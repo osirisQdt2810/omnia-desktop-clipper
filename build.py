@@ -25,6 +25,11 @@ from pathlib import Path
 
 APP_NAME = "Omnia Desktop Clipper"
 BUNDLE_ID = "com.omnia.desktopclipper"
+#: The package lives in src/ (the src layout). It goes on this process's path so make_icns can
+#: import the app's icon, and on PyInstaller's (--paths) so the freeze can find the package.
+SRC = Path(__file__).resolve().parent / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
 
 
 def make_icns() -> Path | None:
@@ -73,6 +78,8 @@ def build_args(icon: Path | None = None) -> list[str]:
         "--windowed",  # GUI/tray app: no console window
         "--name",
         APP_NAME,
+        "--paths",
+        str(SRC),
         # RapidOCR + ONNX Runtime bundle model/data files + native libs that PyInstaller's
         # analysis misses; --collect-all pulls their data, binaries, and submodules.
         "--collect-all",

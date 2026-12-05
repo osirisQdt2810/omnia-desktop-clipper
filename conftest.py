@@ -1,21 +1,14 @@
-"""Make ``omnia_desktop_clipper`` importable when pytest runs from the repo root, and give the
-widget tests one way to sit out a headless Linux leg.
+"""Give the widget tests one way to sit out a headless Linux leg, and share one Qt application.
 
-The package's parent directory (this folder) is not on ``sys.path`` by default
-when the suite is invoked from the repository root, so add it here.
+The package lives in ``src/`` (the src layout); pytest puts that folder on ``sys.path`` through
+``pythonpath = ["src"]`` in ``pyproject.toml``, so nothing here has to.
 """
 
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 
 import pytest
-
-_PACKAGE_ROOT = Path(__file__).resolve().parent
-if str(_PACKAGE_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PACKAGE_ROOT))
 
 
 def requires_qt_widgets() -> None:

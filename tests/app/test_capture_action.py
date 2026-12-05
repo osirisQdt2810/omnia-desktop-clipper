@@ -21,7 +21,7 @@ import pytest
 
 from omnia_desktop_clipper.app import CaptureAction
 
-_APP = Path(__file__).resolve().parents[2] / "omnia_desktop_clipper" / "app"
+_APP = Path(__file__).resolve().parents[2] / "src" / "omnia_desktop_clipper" / "app"
 
 
 class TestDecide:
