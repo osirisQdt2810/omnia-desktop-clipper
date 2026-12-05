@@ -1,6 +1,6 @@
 """The test tree mirrors the source tree, so the tests for a module are where you would look.
 
-``tests/<package path>/test_<module>.py`` tests ``omnia_desktop_clipper/<package
+``tests/<package path>/test_<module>.py`` tests ``src/omnia_desktop_clipper/<package
 path>/<module>.py`` (or the subpackage ``<module>/``). A flat ``tests/`` folder of thirty files
 hides which module a test is about and which modules have none; a mirrored one answers both by
 looking.
@@ -17,7 +17,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 _TESTS = _ROOT / "tests"
-_PACKAGE = _ROOT / "omnia_desktop_clipper"
+_PACKAGE = _ROOT / "src" / "omnia_desktop_clipper"
 #: Checks the whole tree rather than one module, so it mirrors nothing.
 _EXEMPT_DIRS = {"architecture"}
 

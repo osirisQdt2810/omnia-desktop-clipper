@@ -34,8 +34,16 @@ dependencies = [
 [project.scripts]
 omnia-desktop-clipper = "omnia_desktop_clipper.__main__:main"
 
+# src layout: the package lives in src/, so it is only importable once installed (or with src/
+# on the path, as pytest, run_desktop_clipper.py and build.py arrange) -- never by accident from
+# the repo root.
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["omnia_desktop_clipper*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
 
 # Mirror the repo's style config so the new files match the house standard.
 [tool.black]
@@ -45,6 +53,7 @@ target-version = ["py313"]
 [tool.ruff]
 line-length = 88
 target-version = "py313"
+src = ["src", "."]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "N", "UP", "B", "SIM", "RUF"]
@@ -52,3 +61,4 @@ ignore = ["E501", "UP007", "UP045"]
 
 [tool.isort]
 profile = "black"
+src_paths = ["src", "."]

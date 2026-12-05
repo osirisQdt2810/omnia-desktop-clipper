@@ -22,8 +22,10 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
+#: The source root (the src layout): dotted module paths resolve against this, not the repo root.
+_SRC = _ROOT / "src"
 _PACKAGE_NAME = "omnia_desktop_clipper"
-_PACKAGE = _ROOT / _PACKAGE_NAME
+_PACKAGE = _SRC / _PACKAGE_NAME
 
 
 def _sources() -> list[Path]:
@@ -39,7 +41,7 @@ def _sources() -> list[Path]:
 
 def _module_file(parts: list[str]) -> Path | None:
     """The file behind dotted ``parts`` (a module or a package), or ``None``."""
-    base = _ROOT.joinpath(*parts)
+    base = _SRC.joinpath(*parts)
     for candidate in (base.with_suffix(".py"), base / "__init__.py"):
         if candidate.is_file():
             return candidate
@@ -47,7 +49,7 @@ def _module_file(parts: list[str]) -> Path | None:
 
 
 def _dotted(path: Path) -> list[str]:
-    parts = list(path.relative_to(_ROOT).with_suffix("").parts)
+    parts = list(path.relative_to(_SRC).with_suffix("").parts)
     return parts[:-1] if parts[-1] == "__init__" else parts
 
 

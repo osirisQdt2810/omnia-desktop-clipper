@@ -13,7 +13,7 @@ import ast
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
-_PACKAGE = _ROOT / "omnia_desktop_clipper"
+_PACKAGE = _ROOT / "src" / "omnia_desktop_clipper"
 _LIMIT = 7
 
 
