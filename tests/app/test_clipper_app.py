@@ -20,6 +20,7 @@ requires_qt_widgets()
 from omnia_desktop_clipper.app import ClipperApp  # noqa: E402
 from omnia_desktop_clipper.app import clipper_app as module  # noqa: E402
 from omnia_desktop_clipper.capture.clipboard import ClipboardCapture  # noqa: E402
+from omnia_desktop_clipper.capture.context import ContextProvider  # noqa: E402
 from omnia_desktop_clipper.settings import Config, ConfigFile  # noqa: E402
 
 
@@ -43,6 +44,13 @@ class _Triggers:
         self.stopped = True
 
 
+class _Context:
+    """No accessibility session: the real providers would query the CI machine's desktop."""
+
+    def resolve(self, selection, position=None):
+        return selection
+
+
 class _Capture:
     in_flight = False
 
@@ -55,13 +63,17 @@ class _Capture:
 
 @pytest.fixture
 def clipper(qapp, tmp_path, monkeypatch):
-    """A ClipperApp on a throwaway config file, with no real clipboard, emitter or listener."""
+    """A ClipperApp on a throwaway config file, with no real clipboard, emitter, listener or
+    accessibility session."""
     path = tmp_path / "config.json"
     ConfigFile(path).save(Config(skip_in_browsers=False))
     monkeypatch.setattr(module, "ConfigFile", lambda: ConfigFile(path))
     monkeypatch.setattr(module, "TriggerBridge", _Triggers)
     monkeypatch.setattr(
         ClipboardCapture, "for_desktop", classmethod(lambda cls, **_kw: _Capture())
+    )
+    monkeypatch.setattr(
+        ContextProvider, "for_platform", classmethod(lambda cls, *_a: _Context())
     )
     app = ClipperApp(qapp)
     yield app
