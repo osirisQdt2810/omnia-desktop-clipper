@@ -2,10 +2,10 @@
 
 ``pynput`` is imported lazily inside :meth:`GlobalMouseWatcher.start` so this module stays
 import-safe without the dependency installed. Left-button press/release events are stamped with a
-monotonic clock and fed to the pure :class:`~omnia_desktop_clipper.capture.gesture.SelectionGestureDetector`;
+monotonic clock and fed to the pure :class:`~omnia_desktop_clipper.triggers.selection_gesture_detector.SelectionGestureDetector`;
 when a double-click or drag-select is recognised, the callback is invoked with the cursor position.
 
-Like :class:`~omnia_desktop_clipper.hotkey.GlobalHotkey`, the callback runs on pynput's listener
+Like :class:`~omnia_desktop_clipper.triggers.global_hotkey.GlobalHotkey`, the callback runs on pynput's listener
 thread — the caller marshals any UI work (showing the "+") back to the Qt main thread.
 """
 
@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .capture.gesture import MouseGesture, SelectionGestureDetector
+from .selection_gesture_detector import MouseGesture, SelectionGestureDetector
 
 
 class GlobalMouseWatcher:

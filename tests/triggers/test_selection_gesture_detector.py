@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from omnia_desktop_clipper.capture.gesture import (
+from omnia_desktop_clipper.triggers import (
     MouseGesture,
     SelectionGestureDetector,
 )

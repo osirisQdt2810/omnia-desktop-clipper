@@ -1,24 +1,16 @@
-"""OCR capture: read text from a screen region that can't be selected/copied.
+"""The concrete OCR engine: RapidOCR (ONNX Runtime) on the CPU.
 
-Use OCR when there is no selectable text layer — scanned/image PDFs, screenshots and
-images, and apps that expose neither copy nor accessibility. The flow: the user drags a
-rectangle over the screen, that region is grabbed as a PNG, and an :class:`OcrEngine` turns
-it into text (then the normal capture popup opens).
-
-The engine + the screen grab are injected into :class:`RegionOcrCapture`, so the capture
-logic unit-tests with a fake engine + fake grabber (no real screen, no OCR model download).
-:class:`RapidOcrEngine` is the concrete CPU engine — RapidOCR (ONNX Runtime): cross-platform
-pip wheels, no PyTorch, self-contained models — lazy-imported so importing this module is free.
+Cross-platform pip wheels, no PyTorch, self-contained models — and lazy-imported, so importing
+this module is free. RapidOCR returns its boxes in no particular order;
+:func:`boxes_to_reading_order` (pure, unit-tested) puts them back into lines.
 """
 
 from __future__ import annotations
 
-import abc
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
-# A grabber takes a screen rectangle (x, y, width, height) and returns PNG bytes.
-RegionGrabber = Callable[["tuple[int, int, int, int]"], bytes]
+from .region_ocr_capture import OcrEngine
 
 
 def boxes_to_reading_order(result: Sequence[Any] | None) -> str:
@@ -63,14 +55,6 @@ def boxes_to_reading_order(result: Sequence[Any] | None) -> str:
     return "\n".join(ordered_lines)
 
 
-class OcrEngine(abc.ABC):
-    """Turns image bytes into recognised text."""
-
-    @abc.abstractmethod
-    def image_to_text(self, png_bytes: bytes) -> str:
-        """Return the recognised text for a PNG image (``""`` if none)."""
-
-
 class RapidOcrEngine(OcrEngine):
     """CPU OCR via RapidOCR (ONNX Runtime). Lazy-loads the model on first use."""
 
@@ -97,28 +81,3 @@ class RapidOcrEngine(OcrEngine):
         # RapidOCR returns [[box, text, score], ...] without a guaranteed order; sort into
         # reading order (lines top-to-bottom, words left-to-right) before returning.
         return boxes_to_reading_order(result)
-
-
-class RegionOcrCapture:
-    """Capture text from a screen rectangle via a grabber + an :class:`OcrEngine`."""
-
-    def __init__(self, engine: OcrEngine, grab_region: RegionGrabber) -> None:
-        """Initialise the capture.
-
-        Args:
-            engine: The OCR engine to run on the grabbed image.
-            grab_region: Callable taking ``(x, y, w, h)`` and returning PNG bytes.
-        """
-        self._engine = engine
-        self._grab_region = grab_region
-
-    def capture(self, region: tuple[int, int, int, int]) -> str | None:
-        """Grab ``region`` (x, y, w, h), OCR it, and return the text (or ``None``)."""
-        _x, _y, width, height = region
-        if width <= 0 or height <= 0:
-            return None
-        png_bytes = self._grab_region(region)
-        if not png_bytes:
-            return None
-        text = self._engine.image_to_text(png_bytes).strip()
-        return text or None

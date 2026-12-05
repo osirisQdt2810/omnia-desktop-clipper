@@ -1,8 +1,8 @@
-"""Clipboard-based selection capture.
+"""Clipboard-based selection capture: the algorithm and the two seams it is injected with.
 
 The core algorithm (:class:`ClipboardCapture`) is dependency-injected: it takes a
 :class:`ClipboardAccessor` and a :class:`CopyEmitter`, so it unit-tests headless
-with fakes. The concrete Qt/pynput backends live at the bottom and import their
+with fakes. The concrete Qt/pynput backends live in sibling modules and import their
 heavy deps lazily (inside methods), so importing this module never requires
 PyQt6/pynput.
 """
@@ -13,7 +13,7 @@ import abc
 import time
 from collections.abc import Callable
 
-from .base import SelectionCapture
+from ..selection_capture import SelectionCapture
 
 # How long to wait after synthesising copy before reading the clipboard back.
 _DEFAULT_SETTLE_SECONDS = 0.15
@@ -136,131 +136,28 @@ class ClipboardCapture(SelectionCapture):
         """
         return self._in_flight
 
+    @classmethod
+    def for_desktop(cls, *, use_command_key: bool) -> ClipboardCapture:
+        """Wire the concrete Qt clipboard + pynput emitter (runtime only).
 
-class QtClipboard(ClipboardAccessor):
-    """Qt-backed clipboard accessor (requires a running ``QApplication``)."""
+        The settle is :class:`QtEventLoopSettle`, not ``time.sleep`` — see that class for why a
+        blocking wait returns an empty capture on Windows.
 
-    def __init__(self) -> None:
-        from PyQt6.QtWidgets import QApplication
-
-        clipboard = QApplication.clipboard()
-        if clipboard is None:  # pragma: no cover - needs a live QApplication
-            raise RuntimeError("No QApplication clipboard is available.")
-        self._clipboard = clipboard
-
-    def get_text(self) -> str:
-        return self._clipboard.text()
-
-    def set_text(self, text: str) -> None:
-        self._clipboard.setText(text)
-
-    def snapshot(self) -> object:  # pragma: no cover - needs a live QApplication
-        # Deep-copy every format of the current clipboard so a later clear/copy can't mutate our
-        # saved copy; this preserves non-text content (images, files) across the capture.
-        from PyQt6.QtCore import QMimeData
-
-        source = self._clipboard.mimeData()
-        data = QMimeData()
-        if source is not None:
-            for fmt in source.formats():
-                data.setData(fmt, source.data(fmt))
-        return data
-
-    def restore(
-        self, snapshot: object
-    ) -> None:  # pragma: no cover - needs a live QApplication
-        from PyQt6.QtCore import QMimeData
-
-        if isinstance(snapshot, QMimeData):
-            self._clipboard.setMimeData(snapshot)
-
-
-class PynputCopyEmitter(CopyEmitter):
-    """pynput-backed emitter of the Cmd+C (macOS) / Ctrl+C copy shortcut."""
-
-    def __init__(self, use_command_key: bool) -> None:
-        from pynput.keyboard import Controller, Key
-
-        self._controller = Controller()
-        self._modifier = Key.cmd if use_command_key else Key.ctrl
-
-    def emit(self) -> None:
-        with self._controller.pressed(self._modifier):
-            self._controller.press("c")
-            self._controller.release("c")
-
-
-class QtEventLoopSettle:
-    """The settle wait, spent PUMPING Qt's event loop instead of blocking it.
-
-    This exists because a plain ``time.sleep`` makes the capture return nothing on Windows, and
-    it is not obvious why. Qt learns that another application put something on the clipboard by
-    processing a native window message (``WM_CLIPBOARDUPDATE`` and the delayed-rendering
-    handshake behind it). :meth:`ClipboardCapture.capture` runs on the Qt main thread, so a
-    blocking sleep there means those messages are never processed during the one window that
-    matters: ``get_text()`` then reports the value we ourselves wrote a moment earlier — the
-    empty string used to tell "nothing was selected" apart from a real copy — and every capture
-    comes back ``None``. No "+" ever appears, and the hotkey capture silently adds nothing.
-
-    macOS never showed this. ``NSPasteboard`` is polled on access (Qt compares its
-    ``changeCount``), so the answer is correct with no event processing at all, which is why the
-    blocking sleep survived review and shipped.
-
-    Pumping is confined to this class so the algorithm in :class:`ClipboardCapture` stays free of
-    Qt and keeps unit-testing headless with an injected no-op sleep.
-    """
-
-    def __init__(self, *, slice_seconds: float = 0.01) -> None:
-        """Initialise the settle.
+        The backends are imported here rather than at module scope: each of them imports this
+        module for the seam it implements.
 
         Args:
-            slice_seconds: How long to sleep between pumps. Small enough that the clipboard
-                message is picked up promptly, large enough not to spin a core.
+            use_command_key: Use Cmd (macOS) instead of Ctrl for the copy shortcut.
+
+        Returns:
+            A ready-to-use :class:`ClipboardCapture`.
         """
-        self._slice = slice_seconds
+        from .pynput_copy_emitter import PynputCopyEmitter
+        from .qt_clipboard import QtClipboard
+        from .qt_event_loop_settle import QtEventLoopSettle
 
-    def __call__(self, seconds: float) -> None:
-        """Wait ``seconds``, processing pending Qt events throughout.
-
-        User input is excluded from the pump because nothing here needs it: the clipboard
-        arrives as a system message, so the exclusion costs the capture nothing (measured on
-        Windows, not assumed) while keeping stray clicks off our own widgets mid-capture.
-
-        IT IS NOT THE RE-ENTRANCY DEFENCE, and an earlier version of this docstring wrongly
-        said it was. ``ExcludeUserInputEvents`` filters Qt's own input queue; every gesture and
-        hotkey in this app arrives on a pynput listener thread and crosses to the GUI thread as
-        a QUEUED SIGNAL, which ``processEvents`` delivers whatever the flag says. Re-entrancy is
-        refused by :meth:`ClipboardCapture.capture` and by the app's own busy check, both of
-        which work regardless of how the event got here.
-        """
-        from PyQt6.QtCore import QEventLoop
-        from PyQt6.QtWidgets import QApplication
-
-        end = time.monotonic() + seconds
-        while True:
-            QApplication.processEvents(
-                QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
-            )
-            remaining = end - time.monotonic()
-            if remaining <= 0:
-                return
-            time.sleep(min(self._slice, remaining))
-
-
-def build_clipboard_capture(*, use_command_key: bool) -> ClipboardCapture:
-    """Wire the concrete Qt clipboard + pynput emitter (runtime only).
-
-    The settle is :class:`QtEventLoopSettle`, not ``time.sleep`` — see that class for why a
-    blocking wait returns an empty capture on Windows.
-
-    Args:
-        use_command_key: Use Cmd (macOS) instead of Ctrl for the copy shortcut.
-
-    Returns:
-        A ready-to-use :class:`ClipboardCapture`.
-    """
-    return ClipboardCapture(
-        QtClipboard(),
-        PynputCopyEmitter(use_command_key),
-        sleep=QtEventLoopSettle(),
-    )
+        return cls(
+            QtClipboard(),
+            PynputCopyEmitter(use_command_key),
+            sleep=QtEventLoopSettle(),
+        )

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from omnia_desktop_clipper.capture.windows_pdf import (
+from omnia_desktop_clipper.capture.pdf.windows_pdf import (
     open_pdf_for,
     pdf_name_from_title,
     pdf_path_from_command_line,
@@ -118,7 +118,7 @@ class TestOpenPdfFor:
 
     @staticmethod
     def _with_command_line(monkeypatch, command_line: str) -> None:
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         monkeypatch.setattr(
             module,
@@ -139,7 +139,7 @@ class TestOpenPdfFor:
         """No document on screen means no query at all -- WMI costs ~66 ms."""
         called = {"n": 0}
 
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         def counting(_pid, _timeout=None):
             called["n"] += 1

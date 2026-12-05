@@ -1,7 +1,7 @@
 """Pure detection of a text-selection mouse gesture (double-click or drag-select).
 
 No PyQt6/pynput imports — a small state machine over raw mouse press/release events, so it
-unit-tests headless. The runtime mouse hook (``mouse_watcher.GlobalMouseWatcher``) stamps each
+unit-tests headless. The runtime mouse hook (``global_mouse_watcher.GlobalMouseWatcher``) stamps each
 event with a monotonic time and feeds it here; when a gesture that *likely* selected text is
 recognised, the app shows the floating "+" near the cursor.
 
@@ -82,6 +82,8 @@ class SelectionGestureDetector:
             within_time = (t - ot) <= self._double_click_seconds
             within_pos = math.hypot(x - ox, y - oy) <= self._double_click_radius
             if within_time and within_pos:
-                self._last_click = None  # consume, so a triple-click doesn't double-fire
+                self._last_click = (
+                    None  # consume, so a triple-click doesn't double-fire
+                )
                 return MouseGesture.DOUBLE_CLICK
         return MouseGesture.NONE

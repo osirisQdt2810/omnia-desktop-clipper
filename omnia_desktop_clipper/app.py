@@ -22,25 +22,21 @@ from . import config as config_module
 from . import platform as platform_helpers
 from .anki import AnkiConnectClient, AnkiConnectError
 from .browsers import is_browser
-from .capture.base import SelectionCapture
-from .capture.clipboard import build_clipboard_capture
-from .capture.context import (
-    AccessibilityWarmer,
-    ContextProvider,
-    build_context_provider,
-)
+from .capture import SelectionCapture
+from .capture.clipboard import ClipboardCapture
+from .capture.context import ContextProvider
+from .capture.context.macos import AccessibilityWarmer
 from .capture.ocr import RapidOcrEngine, RegionOcrCapture
 from .capture_flow import CaptureAction
 from .config import Config
-from .hotkey import GlobalHotkey
 from .lookup.check import CheckClient
 from .lookup.client import LookupClient
 from .lookup.generate import GenerateClient
 from .lookup.service import LookupService
-from .mouse_watcher import GlobalMouseWatcher
+from .triggers import GlobalHotkey, GlobalMouseWatcher
 from .ui.action_overlay import ActionOverlay
-from .ui.icon import plus_icon
 from .ui.correct_panel import CorrectionPanel
+from .ui.icon import plus_icon
 from .ui.lookup_panel import LookupPanel
 from .ui.popup import CapturePopup
 from .ui.region_overlay import RegionSelectOverlay, grab_region
@@ -119,10 +115,10 @@ class ClipperApp(QObject):
         )  # dock / window icon matches the tray + web clipper
         self._config: Config = config_module.load()
         self._client = self._build_client()
-        self._capture: SelectionCapture = build_clipboard_capture(
+        self._capture: SelectionCapture = ClipboardCapture.for_desktop(
             use_command_key=sys.platform == "darwin"
         )
-        self._context: ContextProvider = build_context_provider()
+        self._context: ContextProvider = ContextProvider.for_platform()
         self._ocr = RegionOcrCapture(RapidOcrEngine(), grab_region)
         self._tray = ClipperTray(
             icon=self._icon(),

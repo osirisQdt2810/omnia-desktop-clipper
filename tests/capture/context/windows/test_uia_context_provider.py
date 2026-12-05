@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from omnia_desktop_clipper.capture.context import ContextProvider
-from omnia_desktop_clipper.capture.windows_context import WindowsUIAContextProvider
+from omnia_desktop_clipper.capture.context.windows import WindowsUIAContextProvider
 
 
 class _Node:
@@ -181,7 +181,7 @@ class TestTheSearchIsTheSharedOne:
         import ast
         from pathlib import Path
 
-        import omnia_desktop_clipper.capture.windows_context as module
+        import omnia_desktop_clipper.capture.context.windows.uia_context_provider as module
 
         tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         called = {
@@ -579,13 +579,13 @@ class TestItDoesNotSitOnTheQtThread:
         A 5,000-row list walked to completion is 5,000 of them before the "+" appears, and the
         search's own cap then discards all but 60 -- after they have been paid for.
         """
-        from omnia_desktop_clipper.capture.context import _MAX_CHILDREN
+        from omnia_desktop_clipper.capture.context.text_search import MAX_CHILDREN
 
         root = _Node("root", [_Node(str(i)) for i in range(5000)])
         provider = WindowsUIAContextProvider()
         provider._uia = lambda: (_FakeAutomation(), _FakeModule())  # type: ignore[method-assign]
 
-        assert len(provider._children_of(root)) == _MAX_CHILDREN
+        assert len(provider._children_of(root)) == MAX_CHILDREN
 
     def test_a_spent_budget_stops_the_walk(self) -> None:
         """The deadline bounds the PAIR of routes, which max_nodes cannot: it is per search."""
@@ -698,9 +698,9 @@ class TestThePdfFallback:
         removed, and that is why these tests passed while the route they exercised would have
         extracted every page of a 300-page document on the Qt main thread.
         """
-        import omnia_desktop_clipper.capture.windows_pdf as windows_pdf
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as windows_pdf
         import omnia_desktop_clipper.platform as platform_module
-        from omnia_desktop_clipper.capture.pdf_context import PdfTextReader
+        from omnia_desktop_clipper.capture.pdf import PdfTextReader
 
         document = tmp_path / "sample.pdf"
         document.write_bytes(bytes.fromhex("255044462d312e340a"))
@@ -758,7 +758,7 @@ class TestThePdfFallback:
         assert provider._pdf_context("mitochondrion") == ""
 
     def test_no_pdf_on_screen_yields_nothing(self, tmp_path, monkeypatch) -> None:
-        import omnia_desktop_clipper.capture.windows_pdf as windows_pdf
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as windows_pdf
 
         provider = self._provider(tmp_path, monkeypatch, ["Some text."])
         monkeypatch.setattr(
@@ -778,7 +778,7 @@ class TestThePdfFallback:
         before is_pdf is ever consulted, so the test would pass with the guard deleted -- which
         is exactly what mutation testing showed.
         """
-        import omnia_desktop_clipper.capture.windows_pdf as windows_pdf
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as windows_pdf
 
         decoy = tmp_path / "notes.txt"
         decoy.write_text("Some text here.", encoding="utf-8")
@@ -904,7 +904,7 @@ class TestNoPageMeansNoRoute:
         self, tmp_path, monkeypatch
     ) -> None:
         """Not merely a different answer -- the expensive work must not start."""
-        from omnia_desktop_clipper.capture.pdf_context import PdfTextReader
+        from omnia_desktop_clipper.capture.pdf import PdfTextReader
 
         opened: list = []
 
@@ -1160,14 +1160,14 @@ class TestTheWmiLookupIsBounded:
 
     @staticmethod
     def _clear_cache():
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         module._COMMAND_LINE_CACHE.clear()
 
     def test_a_hung_query_costs_a_miss_not_a_freeze(self, monkeypatch) -> None:
         import time
 
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         self._clear_cache()
         monkeypatch.setattr(module, "_WMI_TIMEOUT_SECONDS", 0.05)
@@ -1184,7 +1184,7 @@ class TestTheWmiLookupIsBounded:
 
     def test_the_answer_is_cached_per_process(self, monkeypatch) -> None:
         """A process's command line never changes, so a viewer is asked once, not per capture."""
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         self._clear_cache()
         calls = {"n": 0}
@@ -1203,7 +1203,7 @@ class TestTheWmiLookupIsBounded:
         """One bad moment must not become permanent for that process."""
         import time
 
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         self._clear_cache()
         monkeypatch.setattr(module, "_WMI_TIMEOUT_SECONDS", 0.05)
@@ -1221,7 +1221,7 @@ class TestTheWmiLookupIsBounded:
         assert module.foreground_command_line(7) == "recovered"
 
     def test_the_cache_is_bounded(self, monkeypatch) -> None:
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         self._clear_cache()
         monkeypatch.setattr(module, "_query_command_line", lambda pid: f"cmd-{pid}")
@@ -1232,7 +1232,7 @@ class TestTheWmiLookupIsBounded:
         assert len(module._COMMAND_LINE_CACHE) <= module._COMMAND_LINE_CACHE_SIZE
 
     def test_no_pid_asks_nothing(self, monkeypatch) -> None:
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         self._clear_cache()
         asked = {"n": 0}
@@ -1309,7 +1309,7 @@ class TestTheWorkerDoesNotHoldTheProcessOpen:
     def test_the_worker_is_a_daemon(self, monkeypatch) -> None:
         import threading
 
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         module._COMMAND_LINE_CACHE.clear()
         started: list = []
@@ -1333,7 +1333,7 @@ class TestTheWorkerDoesNotHoldTheProcessOpen:
 
     def test_a_zero_or_negative_budget_asks_nothing(self, monkeypatch) -> None:
         """The caller passes what is left of its deadline; nothing left means no call."""
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         module._COMMAND_LINE_CACHE.clear()
         asked = {"n": 0}
@@ -1348,7 +1348,7 @@ class TestTheWorkerDoesNotHoldTheProcessOpen:
         """A fixed constant LARGER than the route's budget made its docstring untrue."""
         import time
 
-        import omnia_desktop_clipper.capture.windows_pdf as module
+        import omnia_desktop_clipper.capture.pdf.windows_pdf as module
 
         module._COMMAND_LINE_CACHE.clear()
         monkeypatch.setattr(
@@ -1370,7 +1370,7 @@ class TestADamagedDocumentIsNotReparsedEveryCapture:
     """
 
     def test_a_failure_is_parsed_once_per_mtime(self, tmp_path) -> None:
-        from omnia_desktop_clipper.capture.pdf_context import PdfTextReader
+        from omnia_desktop_clipper.capture.pdf import PdfTextReader
 
         document = tmp_path / "broken.pdf"
         document.write_bytes(bytes.fromhex("255044462d312e340a"))
@@ -1393,7 +1393,7 @@ class TestADamagedDocumentIsNotReparsedEveryCapture:
         """The cache keys on mtime, so a file that changes is not written off for ever."""
         import os
 
-        from omnia_desktop_clipper.capture.pdf_context import PdfTextReader
+        from omnia_desktop_clipper.capture.pdf import PdfTextReader
 
         document = tmp_path / "fixed.pdf"
         document.write_bytes(bytes.fromhex("255044462d312e340a"))
