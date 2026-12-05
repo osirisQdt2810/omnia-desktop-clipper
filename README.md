@@ -74,9 +74,15 @@ pip install -r requirements.txt
 
 ## Run
 
+From this folder (no install needed):
+
 ```bash
-python -m omnia_desktop_clipper
+python run_desktop_clipper.py
 ```
+
+The package lives in `src/` (the src layout), so `python -m omnia_desktop_clipper` works only
+once it is installed — `pip install .` (or `pip install -e .` while developing), which also adds
+an `omnia-desktop-clipper` command.
 
 The app lives in the **system tray / menu bar** (no main window). Its menu: a checkable
 **Enabled** master switch, **Capture now**, **Capture text from screen (OCR)…**, **Settings…**,
@@ -262,13 +268,16 @@ python -m pytest tests -q
 
 ### Code layout
 
-One package per responsibility, at most seven modules each; each package's `__init__.py` says
-what it is for and re-exports its public names. `tests/` mirrors this tree
+The package lives under `src/` (the src layout), so tests and tools import it the way an
+installed app does rather than by accident from the repo root; pytest finds it through
+`pythonpath` in `pyproject.toml`, and `run_desktop_clipper.py` / `build.py` add `src/` to the path
+themselves. One package per responsibility, at most seven modules each; each package's
+`__init__.py` says what it is for and re-exports its public names. `tests/` mirrors this tree
 (`tests/<package>/test_<module>.py`), and `tests/architecture/` keeps both rules — plus every
 internal import path — checked.
 
 ```
-omnia_desktop_clipper/
+src/omnia_desktop_clipper/
 ├── __main__.py         # entry: QApplication + ClipperApp + event loop
 ├── app/                # the application: what wires everything, and what each capture does
 │   ├── clipper_app.py        # ClipperApp: builds and wires the parts, applies Settings
