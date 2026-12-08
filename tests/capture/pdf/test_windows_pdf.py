@@ -18,7 +18,7 @@ from omnia_desktop_clipper.capture.pdf.windows_pdf import (
 # Measured on this machine, launched by double-clicking the file.
 _FOXIT = (
     '"C:\\Program Files (x86)\\Foxit Software\\Foxit PDF Reader\\FoxitPDFReader.exe" '
-    '"C:\\Users\\PC\\AppData\\Local\\Temp\\omnia-diag\\sample.pdf"'
+    '"C:\\Users\\learner\\AppData\\Local\\Temp\\omnia-diag\\sample.pdf"'
 )
 
 
@@ -49,7 +49,7 @@ class TestPdfPathFromCommandLine:
 
     def test_it_finds_a_quoted_path(self) -> None:
         assert pdf_path_from_command_line(_FOXIT) == (
-            "C:\\Users\\PC\\AppData\\Local\\Temp\\omnia-diag\\sample.pdf"
+            "C:\\Users\\learner\\AppData\\Local\\Temp\\omnia-diag\\sample.pdf"
         )
 
     def test_a_path_with_spaces_survives(self) -> None:
@@ -132,7 +132,7 @@ class TestOpenPdfFor:
         self._with_command_line(monkeypatch, _FOXIT)
 
         assert open_pdf_for(32372, "sample.pdf - Foxit PDF Reader") == (
-            "C:\\Users\\PC\\AppData\\Local\\Temp\\omnia-diag\\sample.pdf"
+            "C:\\Users\\learner\\AppData\\Local\\Temp\\omnia-diag\\sample.pdf"
         )
 
     def test_a_title_without_a_pdf_short_circuits(self, monkeypatch) -> None:
