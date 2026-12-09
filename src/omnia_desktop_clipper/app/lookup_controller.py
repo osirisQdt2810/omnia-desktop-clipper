@@ -78,12 +78,15 @@ class LookupController(QObject):
         self._service.refresh_features()
 
     def update(self, config: Config, client: AnkiConnectClient) -> None:
-        """Adopt new settings; a new lookup URL means a new service."""
+        """Adopt new settings; a new lookup URL means a new service, asked for its switches at
+        once (the old one's answer, if it lands late, is about another omnia: dropped)."""
         url_changed = config.lookup_url != self._config.lookup_url
         self._config = config
         self._client = client
         if url_changed:
+            self._service.features_ready.disconnect(self._on_features)
             self._service = self._build_service()
+            self._service.refresh_features()
 
     def dismiss(self) -> None:
         """A new selection makes any panel on screen stale — hide both, abandon a check.

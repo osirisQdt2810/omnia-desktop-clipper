@@ -6,6 +6,7 @@ most: an omnia without the route.
 
 from __future__ import annotations
 
+import http.client
 import json
 import threading
 import urllib.error
@@ -55,6 +56,8 @@ class TestReadingTheAnswer:
             TimeoutError("slow"),
             ConnectionRefusedError(),
             json.JSONDecodeError("bad", "x", 0),
+            http.client.IncompleteRead(b"{"),
+            RuntimeError("unexpected"),
         ],
     )
     def test_omnia_not_answering_shows_every_button(self, error):

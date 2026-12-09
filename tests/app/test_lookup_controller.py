@@ -135,3 +135,24 @@ class TestNewSettings:
 
         assert same_url is before
         assert controller._service is not before
+
+    def test_a_new_lookup_url_asks_the_new_omnia_for_its_switches(
+        self, make, monkeypatch
+    ) -> None:
+        from omnia_desktop_clipper.lookup import LookupService
+        from omnia_desktop_clipper.lookup.features import ClipperFeatures
+
+        controller, _hints = make("fox")
+        before = controller._service
+        asked: list = []
+        monkeypatch.setattr(LookupService, "refresh_features", lambda s: asked.append(s))
+        heard: list = []
+        controller.features.connect(heard.append)
+
+        controller.update(Config(lookup_url="http://127.0.0.1:9"), None)
+        assert asked == []  # the same omnia: nothing to ask
+        controller.update(Config(lookup_url="http://127.0.0.1:10"), None)
+
+        assert asked == [controller._service]
+        before.features_ready.emit(ClipperFeatures(lookup=False))  # the old omnia, late
+        assert heard == []

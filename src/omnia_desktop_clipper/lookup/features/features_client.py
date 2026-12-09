@@ -15,7 +15,6 @@ Pure of PyQt6 (stdlib ``urllib`` only), with an injectable transport, so it unit
 from __future__ import annotations
 
 import json
-import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -88,8 +87,11 @@ class FeaturesClient:
         """
         try:
             payload = self._transport(self.url)
-        except (urllib.error.URLError, OSError, ValueError):
+        except Exception:  # whatever went wrong, the answer is every button
             # Not running (refused), an older omnia (404 is an HTTPError, a URLError), a timeout,
-            # or an unreadable body (JSONDecodeError is a ValueError): every button, as before.
+            # an unreadable body (JSONDecodeError is a ValueError), or anything unexpected (a
+            # reply cut short is an http.client.IncompleteRead): every button, as before. An
+            # exception left to escape would end the worker without an answer, leaving the
+            # buttons omnia showed last.
             return ClipperFeatures()
         return ClipperFeatures.from_payload(payload)
