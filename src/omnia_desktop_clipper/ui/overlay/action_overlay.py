@@ -168,7 +168,9 @@ class ActionOverlay(QWidget):
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
-        self._hide_timer.timeout.connect(self.hide)
+        # Through dismiss(), not hide(): a pill that timed out is done with its gesture, and a
+        # late features answer must not bring it back.
+        self._hide_timer.timeout.connect(self.dismiss)
 
     def set_features(self, features: ClipperFeatures) -> None:
         """Show only the buttons omnia's Clippers page switches on for this app.
@@ -340,23 +342,25 @@ class ActionOverlay(QWidget):
         super().leaveEvent(event)
 
     def _handle_add(self) -> None:
-        self._dismiss()
+        self.dismiss()
         self._on_add()
 
     def _handle_lookup(self) -> None:
-        self._dismiss()
+        self.dismiss()
         if self._on_lookup is not None:
             self._on_lookup()
 
     def _handle_check(self) -> None:
-        self._dismiss()
+        self.dismiss()
         if self._on_check is not None:
             self._on_check()
 
-    def _dismiss(self) -> None:
+    def dismiss(self) -> None:
         """Hide immediately and clear any hint state for the next gesture.
 
-        The gesture is done with: a late features answer must not bring the pill back.
+        Every way the pill goes away comes through here (a button, the auto-hide, the app
+        switching its listeners off), because the gesture is done with: a late features answer
+        must not bring the pill back.
         """
         self._gesture = None
         self._hide_now()

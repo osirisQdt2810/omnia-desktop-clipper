@@ -134,7 +134,7 @@ class ClipperApp(QObject):
         listen = self._config.enabled and self._config.plus_overlay
         self._triggers.sync(listen_for_gestures=listen)
         if not listen:
-            self._plus_overlay.hide()
+            self._plus_overlay.dismiss()
 
     def _show_plus(self, x: int, y: int) -> None:
         """A select gesture at ``(x, y)``: capture it, then show the "+" there (Qt main thread)."""

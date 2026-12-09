@@ -178,12 +178,24 @@ class TestAnAnswerAfterTheGesture:
         assert overlay.isVisible() and overlay.button_count() == 1
         overlay.hide()
 
+    def test_a_pill_that_timed_out_does_not_come_back(self, qapp):
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.show_at(300, 200)
+        overlay._hide_timer.timeout.emit()  # the auto-hide fired
+        assert not overlay.isVisible()
+
+        overlay.set_features(ClipperFeatures(fix_phrase=False))
+
+        assert not overlay.isVisible()
+
     def test_a_dismissed_pill_does_not_come_back(self, qapp):
         overlay = ActionOverlay(
             lambda: None, on_lookup=lambda: None, on_check=lambda: None
         )
         overlay.show_at(300, 200)
-        overlay._dismiss()
+        overlay.dismiss()
 
         overlay.set_features(ClipperFeatures(fix_phrase=False))
 
