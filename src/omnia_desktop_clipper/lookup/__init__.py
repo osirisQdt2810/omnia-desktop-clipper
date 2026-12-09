@@ -2,7 +2,8 @@
 
 Three routes to the same loopback service in the Anki add-on, one subpackage each:
 :mod:`.search` (is this word in my collection?), :mod:`.regeneration` (fill this note's fields
-with Smart Notes) and :mod:`.phrase_check` (what is wrong with this phrase?). :mod:`.http` is the
+with Smart Notes) and :mod:`.phrase_check` (what is wrong with this phrase?); :mod:`.features`
+asks which of those buttons omnia's Clippers page shows for this app. :mod:`.http` is the
 POST transport two of them share; :class:`GenerationGuard` decides which late answers are still
 wanted; :class:`LookupService` runs every request off the Qt main thread and delivers the answer
 back on it through queued signals.

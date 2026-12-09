@@ -23,6 +23,7 @@ window is clipped rather than scrollable-to.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Optional
 
@@ -30,6 +31,7 @@ from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from ...lookup.features import ClipperFeatures
 from ...platform import Desktop
 from ..style.icon import search_icon, wand_icon
 from . import pill_geometry
@@ -103,6 +105,15 @@ class ActionOverlay(QWidget):
         self._on_add = on_add
         self._on_lookup = on_lookup
         self._on_check = on_check
+        # Which buttons omnia says to show (every one until it says otherwise), and Settings'
+        # own lookup toggle.
+        self._features = ClipperFeatures()
+        self._lookup_enabled = True
+        self._add_visible = True
+        # The gesture the pill was last asked to show at, and when: a features answer that lands
+        # after show_at places the pill again from it (or shows it, when it had no button).
+        self._gesture: Optional[tuple[int, int]] = None
+        self._gesture_at = 0.0
         self._desktop = Desktop.for_platform()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         # Show without activating so the focused app keeps its selection for the capture.
@@ -157,7 +168,18 @@ class ActionOverlay(QWidget):
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
-        self._hide_timer.timeout.connect(self.hide)
+        # Through dismiss(), not hide(): a pill that timed out is done with its gesture, and a
+        # late features answer must not bring it back.
+        self._hide_timer.timeout.connect(self.dismiss)
+
+    def set_features(self, features: ClipperFeatures) -> None:
+        """Show only the buttons omnia's Clippers page switches on for this app.
+
+        On top of :meth:`set_lookup_enabled`: Settings' own toggle still hides the magnifier and
+        the wand on this computer. Applied at once, so a pill already on screen follows.
+        """
+        self._features = features
+        self._apply_visibility()
 
     def set_lookup_enabled(self, enabled: bool) -> None:
         """Show or hide the magnifier AND the wand (Settings toggles both while the app runs).
@@ -167,17 +189,53 @@ class ActionOverlay(QWidget):
         Whether Phrase Check itself is on is omnia's to answer — it says so in a sentence naming
         the toggle, which is more use than a button that quietly is not there.
         """
-        self._lookup_visible = enabled and self._on_lookup is not None
+        self._lookup_enabled = enabled
+        self._apply_visibility()
+
+    def _apply_visibility(self) -> None:
+        """Each button: its callback, Settings' lookup toggle, and omnia's switch for it."""
+        features = self._features
+        self._add_visible = features.add_note
+        self._add_button.setVisible(self._add_visible)
+        self._lookup_visible = (
+            self._lookup_enabled and features.lookup and self._on_lookup is not None
+        )
         self._lookup_button.setVisible(self._lookup_visible)
-        self._check_visible = enabled and self._on_check is not None
+        self._check_visible = (
+            self._lookup_enabled and features.fix_phrase and self._on_check is not None
+        )
         self._check_button.setVisible(self._check_visible)
         self._resize_to_content()
+        self._follow_gesture()
+
+    def _follow_gesture(self) -> None:
+        """After the buttons changed: keep the pill on screen for the gesture it is about.
+
+        A resize keeps the top-left corner, so a pill that grew at the right edge would run off
+        it: it is placed again, clamped for its new width. A pill with no button left is hidden;
+        one that had none when the gesture came (every switch was off) is shown now, while that
+        gesture is still the current one.
+        """
+        if self._gesture is None:
+            return
+        if not self.button_count():
+            if self.isVisible():
+                self._hide_now()
+            return
+        if self.isVisible():
+            self.move(*self._placement(*self._gesture))
+        elif time.monotonic() - self._gesture_at < _AUTO_HIDE_MS / 1000:
+            self._present()
 
     # -- geometry ------------------------------------------------------------------------
 
     def button_count(self) -> int:
         """How many buttons the pill is currently showing."""
-        return 1 + int(self._lookup_visible) + int(self._check_visible)
+        return (
+            int(self._add_visible)
+            + int(self._lookup_visible)
+            + int(self._check_visible)
+        )
 
     def _resize_to_content(self) -> None:
         """Pin the pill to exactly its buttons (never a stray default-sized window)."""
@@ -193,8 +251,17 @@ class ActionOverlay(QWidget):
         past the edge, where a frameless always-on-top window is clipped rather than
         scrollable-to. A right-hand column is a common place to be selecting text.
         """
+        self._gesture = (x, y)
+        self._gesture_at = time.monotonic()
         self._resize_to_content()
-        self.move(*self._placement(x, y))
+        if not self.button_count():
+            return  # every button switched off in omnia: nothing to offer (yet)
+        self._present()
+
+    def _present(self) -> None:
+        """Show the pill at the current gesture, clamped, auto-hiding after a delay."""
+        assert self._gesture is not None
+        self.move(*self._placement(*self._gesture))
         self.show()
         self.raise_()
         # Float above the frontmost app, without stealing focus.
@@ -275,21 +342,31 @@ class ActionOverlay(QWidget):
         super().leaveEvent(event)
 
     def _handle_add(self) -> None:
-        self._dismiss()
+        self.dismiss()
         self._on_add()
 
     def _handle_lookup(self) -> None:
-        self._dismiss()
+        self.dismiss()
         if self._on_lookup is not None:
             self._on_lookup()
 
     def _handle_check(self) -> None:
-        self._dismiss()
+        self.dismiss()
         if self._on_check is not None:
             self._on_check()
 
-    def _dismiss(self) -> None:
-        """Hide immediately and clear any hint state for the next gesture."""
+    def dismiss(self) -> None:
+        """Hide immediately and clear any hint state for the next gesture.
+
+        Every way the pill goes away comes through here (a button, the auto-hide, the app
+        switching its listeners off), because the gesture is done with: a late features answer
+        must not bring the pill back.
+        """
+        self._gesture = None
+        self._hide_now()
+
+    def _hide_now(self) -> None:
+        """Hide, with the auto-hide timer stopped and the count badge cleared."""
         self._hide_timer.stop()
         self.hide()
         self._badge.hide()

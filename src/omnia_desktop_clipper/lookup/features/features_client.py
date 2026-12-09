@@ -1,0 +1,95 @@
+"""Ask omnia which of this clipper's buttons to show: its Clippers page's four switches.
+
+Omnia (Tools → Omnia → AI → Features → Clippers) has, per clipper, a switch for each button:
+look words up (the magnifier), new notes with Smart Notes (the "+"), regenerate from the lookup
+panel (its ⟳ buttons) and fix a phrase (the wand). It serves them at
+``GET /features?client=desktop_clipper``.
+
+Backward compatible by construction: omnia not running, an omnia older than the switches (no
+such route), or an answer of the wrong shape all mean EVERY button, which is what this app
+showed before the switches existed. So :meth:`FeaturesClient.fetch` never raises.
+
+Pure of PyQt6 (stdlib ``urllib`` only), with an injectable transport, so it unit-tests headless.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Optional
+from urllib.parse import urlencode
+
+from ..search import CLIENT_NAME
+
+# A loopback read of a few settings. A service that does not answer this fast is treated as
+# absent rather than holding the pill back.
+_TIMEOUT_SECONDS = 3.0
+
+#: ``url -> parsed JSON``; raises on any failure. Injected in tests.
+Transport = Callable[[str], Any]
+
+
+@dataclass(frozen=True)
+class ClipperFeatures:
+    """The four switches. The defaults are every button shown."""
+
+    lookup: bool = True
+    add_note: bool = True
+    regenerate: bool = True
+    fix_phrase: bool = True
+
+    @classmethod
+    def from_payload(cls, payload: Any) -> ClipperFeatures:
+        """Read omnia's answer. Only an explicit ``false`` hides a button; anything else shows it."""
+        if not isinstance(payload, dict):
+            return cls()
+        return cls(
+            lookup=payload.get("lookup") is not False,
+            add_note=payload.get("add_note") is not False,
+            regenerate=payload.get("regenerate") is not False,
+            fix_phrase=payload.get("fix_phrase") is not False,
+        )
+
+
+def _urllib_transport(url: str) -> Any:
+    with urllib.request.urlopen(url, timeout=_TIMEOUT_SECONDS) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+class FeaturesClient:
+    """Asks omnia which buttons this clipper shows."""
+
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:8766",
+        transport: Optional[Transport] = None,
+    ) -> None:
+        """Initialise the client.
+
+        Args:
+            base_url: Where omnia's lookup service listens (the same URL the lookups use).
+            transport: The HTTP GET (injected in tests). Defaults to stdlib ``urllib``.
+        """
+        self._base_url = base_url.rstrip("/")
+        self._transport = transport if transport is not None else _urllib_transport
+
+    @property
+    def url(self) -> str:
+        """The URL asked: this clipper's switches."""
+        return f"{self._base_url}/features?{urlencode({'client': CLIENT_NAME})}"
+
+    def fetch(self) -> ClipperFeatures:
+        """The switches omnia serves, or every button when it cannot say. Never raises.
+
+        Blocking, briefly — call it from a worker thread.
+        """
+        try:
+            payload = self._transport(self.url)
+        except (urllib.error.URLError, OSError, ValueError):
+            # Not running (refused), an older omnia (404 is an HTTPError, a URLError), a timeout,
+            # or an unreadable body (JSONDecodeError is a ValueError): every button, as before.
+            return ClipperFeatures()
+        return ClipperFeatures.from_payload(payload)

@@ -80,6 +80,9 @@ class LookupPanel(Popover):
             on_generate=self._start_generation if on_generate is not None else None,
         )
         self._generate_all: Optional[QPushButton] = None
+        # What omnia's Clippers page lets this app offer: "Add to Anki" and regenerating.
+        self._offer_add = True
+        self._offer_generate = True
         # ONE timer drives every spinner on screen. A timer per row would have to be started,
         # stopped and destroyed with each row — which is exactly where such things get left
         # running after the widget they were animating is gone.
@@ -89,6 +92,15 @@ class LookupPanel(Popover):
         self._spin_timer.timeout.connect(self._tick_spinner)
 
     # -- states --------------------------------------------------------------------------
+
+    def set_offers(self, *, add_note: bool, regenerate: bool) -> None:
+        """What omnia's switches let the panel offer: "Add to Anki", and regenerating.
+
+        Takes effect from the next answer drawn; a panel already open keeps what it shows.
+        """
+        self._offer_add = add_note
+        self._offer_generate = regenerate
+        self._fields.offer_generate = regenerate
 
     def show_loading(self, word: str, position: tuple[int, int]) -> None:
         """Show the panel immediately in a loading state, so the click feels instant."""
@@ -159,7 +171,7 @@ class LookupPanel(Popover):
         detail.setObjectName("lookupSubtitle")
         detail.setWordWrap(True)
         self._body.addWidget(detail)
-        if self._on_add is not None:
+        if self._on_add is not None and self._offer_add:
             row = QHBoxLayout()
             row.addStretch(1)
             button = QPushButton("Add to Anki")
@@ -186,11 +198,12 @@ class LookupPanel(Popover):
 
     def _action_row(self, card: LookupCardView) -> Optional[QWidget]:
         """The footer: regenerate the whole note on the left, open it in Anki on the right."""
-        if self._on_generate is None and self._on_open_in_anki is None:
+        generate = self._on_generate is not None and self._offer_generate
+        if not generate and self._on_open_in_anki is None:
             return None
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        if self._on_generate is not None:
+        if generate:
             self._generate_all = self._generate_all_button(card)
             self._sync_generate_all(card)
             row.addWidget(self._generate_all)
@@ -223,7 +236,11 @@ class LookupPanel(Popover):
 
     def _start_generation(self, note_id: int, fields: Optional[list[str]]) -> None:
         """Mark the fields as running, redraw them, and ask omnia; the answer arrives later."""
-        if self._on_generate is None or not self._regen.allowed:
+        if (
+            self._on_generate is None
+            or not self._offer_generate
+            or not self._regen.allowed
+        ):
             return
         card = self._state.card(note_id)
         if card is None:

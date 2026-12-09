@@ -378,3 +378,49 @@ class TestTheNoteIdSurvivesTheSignal:
         service.generate_failed.emit(_REAL_NOTE_ID, "Anki is not running.", ("Audio",))
 
         assert seen == [(_REAL_NOTE_ID, "Anki is not running.", ("Audio",))]
+
+
+class _Features:
+    """A FeaturesClient stand-in: the first ask is held until released, then fails open."""
+
+    def __init__(self):
+        from omnia_desktop_clipper.lookup.features import ClipperFeatures
+
+        self.asks = 0
+        self.released = threading.Event()
+        self.answers = [ClipperFeatures(), ClipperFeatures(add_note=False)]
+
+    def fetch(self):
+        index = self.asks
+        self.asks += 1
+        if index == 0:
+            assert self.released.wait(5), "the first ask was never released"
+        return self.answers[index]
+
+
+class TestTheFeaturesSignal:
+    def test_a_late_answer_to_an_earlier_ask_is_dropped(self, qapp):
+        # The earlier ask timed out and failed open (every button); it must not undo the
+        # newer answer that already said "no + button".
+        features = _Features()
+        service = LookupService(_NullClient(), features=features)
+        seen: list = []
+        service.features_ready.connect(seen.append)
+
+        service.refresh_features()
+        assert _drain(qapp, lambda: features.asks == 1)
+        service.refresh_features()
+        assert _drain(qapp, lambda: seen)
+        features.released.set()
+        _drain(qapp, lambda: len(seen) > 1, timeout=0.5)
+
+        assert [answer.add_note for answer in seen] == [False]
+
+    def test_without_a_client_every_button_is_answered(self, qapp):
+        service = LookupService(_NullClient())
+        seen: list = []
+        service.features_ready.connect(seen.append)
+
+        service.refresh_features()
+
+        assert seen and seen[0].add_note and seen[0].fix_phrase

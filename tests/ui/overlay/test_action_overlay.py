@@ -20,6 +20,7 @@ from conftest import requires_qt_widgets
 # imported them first would raise at collection rather than skip. Hence the E402s.
 requires_qt_widgets()
 
+from omnia_desktop_clipper.lookup.features import ClipperFeatures  # noqa: E402
 from omnia_desktop_clipper.ui.overlay.action_overlay import (  # noqa: E402
     _BUTTON,
     _GAP,
@@ -89,6 +90,116 @@ class TestThePillFitsItsButtons:
             assert overlay.width() == _expected(
                 overlay.button_count()
             ), f"{overlay.button_count()} buttons in a {overlay.width()}px pill"
+
+
+class TestOmniasSwitches:
+    """Omnia's Clippers page decides which of the pill's buttons show."""
+
+    def _overlay(self):
+        return ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+
+    def test_a_button_switched_off_in_omnia_is_not_on_the_pill(self, qapp):
+        overlay = self._overlay()
+
+        overlay.set_features(ClipperFeatures(add_note=False, fix_phrase=False))
+
+        assert overlay.button_count() == 1
+        assert overlay.width() == _expected(1)
+        assert not overlay._add_button.isVisibleTo(overlay)
+        assert overlay._lookup_button.isVisibleTo(overlay)
+
+    def test_settings_lookup_toggle_still_hides_its_two(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(ClipperFeatures())
+
+        overlay.set_lookup_enabled(False)
+
+        assert overlay.button_count() == 1
+
+    def test_with_every_button_off_the_pill_does_not_show(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(
+            ClipperFeatures(
+                lookup=False, add_note=False, regenerate=False, fix_phrase=False
+            )
+        )
+
+        overlay.show_at(100, 100)
+
+        assert overlay.button_count() == 0 and not overlay.isVisible()
+
+    def test_every_button_comes_back_when_omnia_cannot_say(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(ClipperFeatures(lookup=False))
+
+        overlay.set_features(ClipperFeatures())
+
+        assert overlay.button_count() == 3
+
+
+class TestAnAnswerAfterTheGesture:
+    """Omnia's answer lands after the pill is placed: it must keep the pill on screen."""
+
+    @staticmethod
+    def _area():
+        from PyQt6.QtGui import QGuiApplication
+
+        return QGuiApplication.primaryScreen().availableGeometry()
+
+    def test_a_pill_that_grows_at_the_right_edge_is_placed_again(self, qapp):
+        area = self._area()
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.set_features(ClipperFeatures(lookup=False, fix_phrase=False))
+        overlay.show_at(area.right() - 5, 100)
+
+        overlay.set_features(ClipperFeatures())
+
+        assert overlay.button_count() == 3
+        assert overlay.x() + overlay.width() <= area.right() + 1
+
+    def test_a_pill_with_no_button_shows_once_one_is_switched_on(self, qapp):
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.set_features(
+            ClipperFeatures(
+                lookup=False, add_note=False, regenerate=False, fix_phrase=False
+            )
+        )
+        overlay.show_at(300, 200)
+        assert not overlay.isVisible()
+
+        overlay.set_features(ClipperFeatures(add_note=False, fix_phrase=False))
+
+        assert overlay.isVisible() and overlay.button_count() == 1
+        overlay.hide()
+
+    def test_a_pill_that_timed_out_does_not_come_back(self, qapp):
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.show_at(300, 200)
+        overlay._hide_timer.timeout.emit()  # the auto-hide fired
+        assert not overlay.isVisible()
+
+        overlay.set_features(ClipperFeatures(fix_phrase=False))
+
+        assert not overlay.isVisible()
+
+    def test_a_dismissed_pill_does_not_come_back(self, qapp):
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.show_at(300, 200)
+        overlay.dismiss()
+
+        overlay.set_features(ClipperFeatures(fix_phrase=False))
+
+        assert not overlay.isVisible()
 
 
 class TestThePillLandsOnScreen:

@@ -15,6 +15,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from ..anki import AnkiConnectClient
 from ..lookup import LookupService
+from ..lookup.features import ClipperFeatures, FeaturesClient
 from ..lookup.phrase_check import CheckClient
 from ..lookup.regeneration import GenerateClient
 from ..lookup.search import LookupClient
@@ -30,6 +31,8 @@ class LookupController(QObject):
 
     #: ``(count or None, word)`` — what the magnifier should say before it is clicked.
     hint = pyqtSignal(object, str)
+    #: ``ClipperFeatures`` — which buttons omnia's Clippers page shows for this app.
+    features = pyqtSignal(object)
     # Fetched media bytes coming back from a worker thread; the queued connection delivers them
     # to the panel's callback on the Qt main thread (QPixmap is main-thread-only).
     _media_ready = pyqtSignal(object, object)
@@ -71,6 +74,8 @@ class LookupController(QObject):
             on_check=self._request_check, on_save=self._request_save
         )
         self._media_ready.connect(lambda cb, data: cb(data))
+        # Asked at start, and again with every selection (refresh_features).
+        self._service.refresh_features()
 
     def update(self, config: Config, client: AnkiConnectClient) -> None:
         """Adopt new settings; a new lookup URL means a new service."""
@@ -95,6 +100,14 @@ class LookupController(QObject):
         self._lookup_panel.hide()
         self._correction_panel.hide()
         self._service.cancel_check()
+
+    def refresh_features(self) -> None:
+        """Ask omnia again which buttons to show (a selection is about to show the pill).
+
+        As cheap as the probe that comes with it, and it is why a switch flipped in Anki is
+        obeyed from the next selection on, without restarting this app.
+        """
+        self._service.refresh_features()
 
     def probe(self, word: str) -> None:
         """Cheap existence probe so the magnifier can say "N cards" / "no card yet" BEFORE it is
@@ -194,6 +207,13 @@ class LookupController(QObject):
             return  # the user moved on; don't relabel a pill for a different word
         self.hint.emit(None if count < 0 else count, word)
 
+    def _on_features(self, features: ClipperFeatures) -> None:
+        """Omnia said which buttons to show: the panel's offers here, the pill's via the app."""
+        self._lookup_panel.set_offers(
+            add_note=features.add_note, regenerate=features.regenerate
+        )
+        self.features.emit(features)
+
     def _on_lookup_finished(self, word: str, view: object) -> None:
         self._lookup_panel.show_result(view, self._capture.gesture_pos)
 
@@ -228,7 +248,9 @@ class LookupController(QObject):
             LookupClient(self._config.lookup_url),
             GenerateClient(self._config.lookup_url),
             CheckClient(self._config.lookup_url),
+            FeaturesClient(self._config.lookup_url),
         )
+        service.features_ready.connect(self._on_features)
         service.checked.connect(self._on_check_finished)
         service.check_failed.connect(self._on_check_failed)
         service.saved.connect(self._on_save_finished)
