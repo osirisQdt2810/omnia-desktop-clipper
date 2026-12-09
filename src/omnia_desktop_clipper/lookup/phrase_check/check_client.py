@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from ..http import JsonPost, Transport
+from ..search import CLIENT_NAME
 from .correction import MODES, Correction, to_correction
 
 _CHECK_PATH = "/check"
@@ -206,7 +207,13 @@ class CheckClient:
             raise CheckError("There is nothing selected to save.")
         payload = self._transport(
             f"{self._base_url}{_SAVE_PATH}",
-            {"text": phrase, "mode": mode if mode in MODES else ""},
+            # The client decides where the note goes: each clipper has its own deck and note
+            # type in omnia. An older omnia ignores the key and saves where Phrase Check says.
+            {
+                "text": phrase,
+                "mode": mode if mode in MODES else "",
+                "client": CLIENT_NAME,
+            },
             {"Content-Type": "application/json"},
         )
         if not isinstance(payload, dict):

@@ -385,3 +385,32 @@ class TestMedia:
         finally:
             bare.hide()
             bare.deleteLater()
+
+
+class TestOmniasSwitches:
+    """What omnia's Clippers page lets the panel offer: "Add to Anki", and regenerating."""
+
+    def test_regenerate_switched_off_takes_every_regenerate_control_away(self, panel):
+        panel.set_offers(add_note=True, regenerate=False)
+
+        panel.show_result(_view(_card()), (100, 100))
+
+        assert _field_buttons(panel) == []
+        assert "↻ Generate all" not in [b.text() for b in _buttons(panel)]
+        assert "Open in Anki" in [b.text() for b in _buttons(panel)]
+
+    def test_new_notes_switched_off_takes_add_to_anki_away(self, panel):
+        panel.set_offers(add_note=False, regenerate=True)
+
+        panel.show_result(_view(), (100, 100))
+
+        assert "No card for this word in your collection yet." in _said(panel)
+        assert "Add to Anki" not in [b.text() for b in _buttons(panel)]
+
+    def test_both_come_back_when_switched_on_again(self, panel):
+        panel.set_offers(add_note=False, regenerate=False)
+        panel.set_offers(add_note=True, regenerate=True)
+
+        panel.show_result(_view(_card()), (100, 100))
+
+        assert len(_field_buttons(panel)) == 2

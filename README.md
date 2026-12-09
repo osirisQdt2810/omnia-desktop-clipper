@@ -51,6 +51,24 @@ Python add-on.
 
 The captured word becomes Omnia's **base field**; the context goes into the mapped context field.
 
+### Which buttons show (Omnia's Clippers page)
+
+Omnia decides which of the pill's buttons appear. In Anki, open **Tools → Omnia → AI → Features →
+Clippers**; the **Desktop clipper** panel has four switches:
+
+- **🔍 Look words up** — the magnifier.
+- **(+) New notes with Smart Notes** — the **+** (and **Add to Anki** in the lookup panel when the
+  word is not in your collection yet).
+- **↻ Regenerate from the lookup panel** — the ↻ buttons and **Generate all** in the lookup panel.
+  It can only be on while the two switches above are on.
+- **🪄 Fix a phrase** — the wand. A phrase you save from the correction panel goes to the deck and
+  note type set under this switch.
+
+The app asks Omnia when it starts and again with every selection, so a switch changed in Anki
+applies from the next selection on. If Omnia is not running, or is older than these switches,
+every button shows, as before. The app's own **Lookup** setting still hides the magnifier and the
+wand on this computer.
+
 ---
 
 ## Install
@@ -299,6 +317,7 @@ src/omnia_desktop_clipper/
 │   ├── search/         # LookupClient + its views                     (/lookup, /media)
 │   ├── regeneration/   # GenerateClient, GenerateOutcome, RegenerationState  (/generate)
 │   ├── phrase_check/   # CheckClient, Correction, CorrectionState     (/check, /check/save)
+│   ├── features/       # FeaturesClient + ClipperFeatures: which buttons show  (/features)
 │   ├── http.py         # the JSON POST transport two of them share
 │   ├── generation_guard.py   # which late answers are still wanted
 │   └── service.py      # LookupService: every request off the Qt main thread

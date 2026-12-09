@@ -20,6 +20,7 @@ from conftest import requires_qt_widgets
 # imported them first would raise at collection rather than skip. Hence the E402s.
 requires_qt_widgets()
 
+from omnia_desktop_clipper.lookup.features import ClipperFeatures  # noqa: E402
 from omnia_desktop_clipper.ui.overlay.action_overlay import (  # noqa: E402
     _BUTTON,
     _GAP,
@@ -89,6 +90,53 @@ class TestThePillFitsItsButtons:
             assert overlay.width() == _expected(
                 overlay.button_count()
             ), f"{overlay.button_count()} buttons in a {overlay.width()}px pill"
+
+
+class TestOmniasSwitches:
+    """Omnia's Clippers page decides which of the pill's buttons show."""
+
+    def _overlay(self):
+        return ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+
+    def test_a_button_switched_off_in_omnia_is_not_on_the_pill(self, qapp):
+        overlay = self._overlay()
+
+        overlay.set_features(ClipperFeatures(add_note=False, fix_phrase=False))
+
+        assert overlay.button_count() == 1
+        assert overlay.width() == _expected(1)
+        assert not overlay._add_button.isVisibleTo(overlay)
+        assert overlay._lookup_button.isVisibleTo(overlay)
+
+    def test_settings_lookup_toggle_still_hides_its_two(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(ClipperFeatures())
+
+        overlay.set_lookup_enabled(False)
+
+        assert overlay.button_count() == 1
+
+    def test_with_every_button_off_the_pill_does_not_show(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(
+            ClipperFeatures(
+                lookup=False, add_note=False, regenerate=False, fix_phrase=False
+            )
+        )
+
+        overlay.show_at(100, 100)
+
+        assert overlay.button_count() == 0 and not overlay.isVisible()
+
+    def test_every_button_comes_back_when_omnia_cannot_say(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(ClipperFeatures(lookup=False))
+
+        overlay.set_features(ClipperFeatures())
+
+        assert overlay.button_count() == 3
 
 
 class TestThePillLandsOnScreen:

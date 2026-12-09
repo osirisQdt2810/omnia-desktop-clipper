@@ -30,6 +30,7 @@ from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from ...lookup.features import ClipperFeatures
 from ...platform import Desktop
 from ..style.icon import search_icon, wand_icon
 from . import pill_geometry
@@ -103,6 +104,11 @@ class ActionOverlay(QWidget):
         self._on_add = on_add
         self._on_lookup = on_lookup
         self._on_check = on_check
+        # Which buttons omnia says to show (every one until it says otherwise), and Settings'
+        # own lookup toggle.
+        self._features = ClipperFeatures()
+        self._lookup_enabled = True
+        self._add_visible = True
         self._desktop = Desktop.for_platform()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         # Show without activating so the focused app keeps its selection for the capture.
@@ -159,6 +165,15 @@ class ActionOverlay(QWidget):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
 
+    def set_features(self, features: ClipperFeatures) -> None:
+        """Show only the buttons omnia's Clippers page switches on for this app.
+
+        On top of :meth:`set_lookup_enabled`: Settings' own toggle still hides the magnifier and
+        the wand on this computer. Applied at once, so a pill already on screen follows.
+        """
+        self._features = features
+        self._apply_visibility()
+
     def set_lookup_enabled(self, enabled: bool) -> None:
         """Show or hide the magnifier AND the wand (Settings toggles both while the app runs).
 
@@ -167,17 +182,35 @@ class ActionOverlay(QWidget):
         Whether Phrase Check itself is on is omnia's to answer — it says so in a sentence naming
         the toggle, which is more use than a button that quietly is not there.
         """
-        self._lookup_visible = enabled and self._on_lookup is not None
+        self._lookup_enabled = enabled
+        self._apply_visibility()
+
+    def _apply_visibility(self) -> None:
+        """Each button: its callback, Settings' lookup toggle, and omnia's switch for it."""
+        features = self._features
+        self._add_visible = features.add_note
+        self._add_button.setVisible(self._add_visible)
+        self._lookup_visible = (
+            self._lookup_enabled and features.lookup and self._on_lookup is not None
+        )
         self._lookup_button.setVisible(self._lookup_visible)
-        self._check_visible = enabled and self._on_check is not None
+        self._check_visible = (
+            self._lookup_enabled and features.fix_phrase and self._on_check is not None
+        )
         self._check_button.setVisible(self._check_visible)
         self._resize_to_content()
+        if self.isVisible() and not self.button_count():
+            self.hide()
 
     # -- geometry ------------------------------------------------------------------------
 
     def button_count(self) -> int:
         """How many buttons the pill is currently showing."""
-        return 1 + int(self._lookup_visible) + int(self._check_visible)
+        return (
+            int(self._add_visible)
+            + int(self._lookup_visible)
+            + int(self._check_visible)
+        )
 
     def _resize_to_content(self) -> None:
         """Pin the pill to exactly its buttons (never a stray default-sized window)."""
@@ -194,6 +227,8 @@ class ActionOverlay(QWidget):
         scrollable-to. A right-hand column is a common place to be selecting text.
         """
         self._resize_to_content()
+        if not self.button_count():
+            return  # every button switched off in omnia: nothing to offer
         self.move(*self._placement(x, y))
         self.show()
         self.raise_()

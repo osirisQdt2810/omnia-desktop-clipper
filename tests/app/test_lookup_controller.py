@@ -107,6 +107,23 @@ class TestOpeningThePanels:
         assert not controller._correction_panel.isVisible()
 
 
+class TestOmniasSwitches:
+    def test_they_reach_the_panel_and_the_pill(self, make) -> None:
+        from omnia_desktop_clipper.lookup.features import ClipperFeatures
+
+        controller, _hints = make("run")
+        heard: list = []
+        controller.features.connect(heard.append)
+        switches = ClipperFeatures(add_note=False, regenerate=False)
+
+        controller._on_features(switches)
+
+        assert heard == [switches]
+        assert controller._lookup_panel._offer_add is False
+        assert controller._lookup_panel._offer_generate is False
+        assert controller._lookup_panel._fields.offer_generate is False
+
+
 class TestNewSettings:
     def test_a_new_lookup_url_builds_a_new_service(self, make) -> None:
         controller, _hints = make("fox")

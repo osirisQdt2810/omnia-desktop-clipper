@@ -236,7 +236,12 @@ class TestSaving:
         client.save("I have went.", SPOKEN)
 
         assert seen[0]["url"] == "http://127.0.0.1:8766/check/save"
-        assert seen[0]["body"] == {"text": "I have went.", "mode": "spoken"}
+        # The client names itself: each clipper saves to its own deck and note type in omnia.
+        assert seen[0]["body"] == {
+            "text": "I have went.",
+            "mode": "spoken",
+            "client": "desktop_clipper",
+        }
         assert "fixes" not in seen[0]["body"]
 
     def test_an_unknown_register_is_sent_empty(self):

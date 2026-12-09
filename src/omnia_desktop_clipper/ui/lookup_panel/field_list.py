@@ -86,6 +86,8 @@ class FieldList:
         self._media = media
         self._frame = frame
         self._on_generate = on_generate
+        #: Whether omnia's Regenerate switch for this app is on; off hides every field's button.
+        self.offer_generate = True
         self._rows: dict[str, _FieldRow] = {}
         self._layout: Optional[QVBoxLayout] = None
         self._reposition_fade: Optional[Callable[[], None]] = None
@@ -260,7 +262,7 @@ class FieldList:
         :class:`~omnia_desktop_clipper.lookup.regeneration.RegenerationState`; this only
         draws it.
         """
-        if self._on_generate is None:
+        if self._on_generate is None or not self.offer_generate:
             return None
         state = self._regen.field_control(card.note_id, field, self._frame())
         button = QPushButton(state.label)

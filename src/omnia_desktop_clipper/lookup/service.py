@@ -27,6 +27,7 @@ from typing import Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from .features import ClipperFeatures, FeaturesClient
 from .generation_guard import GenerationGuard
 from .phrase_check import CheckClient, CheckError
 from .regeneration import GenerateClient, GenerateError
@@ -68,12 +69,15 @@ class LookupService(QObject):
     saved = pyqtSignal(str, str, int)
     # (phrase, message, ticket) — it could not be. The note was NOT written.
     save_failed = pyqtSignal(str, str, int)
+    # (ClipperFeatures) — which buttons omnia says to show, on the Qt main thread.
+    features_ready = pyqtSignal(object)
 
     def __init__(
         self,
         client: LookupClient,
         generator: Optional[GenerateClient] = None,
         checker: Optional[CheckClient] = None,
+        features: Optional[FeaturesClient] = None,
     ) -> None:
         """Wrap ``client`` (and the write clients, when available) in threads.
 
@@ -81,11 +85,13 @@ class LookupService(QObject):
             client: The read-only lookup/media client.
             generator: The mutating ``/generate`` client. ``None`` disables regeneration.
             checker: The ``/check`` client. ``None`` disables phrase checking.
+            features: The ``/features`` client. ``None``: every button, always.
         """
         super().__init__()
         self._client = client
         self._generator = generator
         self._checker = checker
+        self._features = features
         self._lookups = GenerationGuard()
         self._regenerations = GenerationGuard()
         self._checks = GenerationGuard()
@@ -289,6 +295,22 @@ class LookupService(QObject):
                 self.checked.emit(phrase, correction, ticket)
 
         self._spawn(work, name="omnia-check")
+
+    def refresh_features(self) -> None:
+        """Ask omnia which buttons to show, in the background; emits :attr:`features_ready`.
+
+        Every answer is wanted (the latest one simply lands last), and a failure is an answer
+        too: every button, as before omnia had the switches.
+        """
+        client = self._features
+        if client is None:
+            self.features_ready.emit(ClipperFeatures())
+            return
+
+        def work() -> None:
+            self.features_ready.emit(client.fetch())
+
+        self._spawn(work, name="omnia-features")
 
     def media(self, filename: str) -> bytes | None:
         """Return a collection-media file's bytes from omnia, or ``None``.
