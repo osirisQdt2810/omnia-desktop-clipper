@@ -139,6 +139,57 @@ class TestOmniasSwitches:
         assert overlay.button_count() == 3
 
 
+class TestAnAnswerAfterTheGesture:
+    """Omnia's answer lands after the pill is placed: it must keep the pill on screen."""
+
+    @staticmethod
+    def _area():
+        from PyQt6.QtGui import QGuiApplication
+
+        return QGuiApplication.primaryScreen().availableGeometry()
+
+    def test_a_pill_that_grows_at_the_right_edge_is_placed_again(self, qapp):
+        area = self._area()
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.set_features(ClipperFeatures(lookup=False, fix_phrase=False))
+        overlay.show_at(area.right() - 5, 100)
+
+        overlay.set_features(ClipperFeatures())
+
+        assert overlay.button_count() == 3
+        assert overlay.x() + overlay.width() <= area.right() + 1
+
+    def test_a_pill_with_no_button_shows_once_one_is_switched_on(self, qapp):
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.set_features(
+            ClipperFeatures(
+                lookup=False, add_note=False, regenerate=False, fix_phrase=False
+            )
+        )
+        overlay.show_at(300, 200)
+        assert not overlay.isVisible()
+
+        overlay.set_features(ClipperFeatures(add_note=False, fix_phrase=False))
+
+        assert overlay.isVisible() and overlay.button_count() == 1
+        overlay.hide()
+
+    def test_a_dismissed_pill_does_not_come_back(self, qapp):
+        overlay = ActionOverlay(
+            lambda: None, on_lookup=lambda: None, on_check=lambda: None
+        )
+        overlay.show_at(300, 200)
+        overlay._dismiss()
+
+        overlay.set_features(ClipperFeatures(fix_phrase=False))
+
+        assert not overlay.isVisible()
+
+
 class TestThePillLandsOnScreen:
     """That the widget actually USES the clamp, which the width tests structurally cannot see.
 

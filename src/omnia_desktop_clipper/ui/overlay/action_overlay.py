@@ -23,6 +23,7 @@ window is clipped rather than scrollable-to.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Optional
 
@@ -109,6 +110,10 @@ class ActionOverlay(QWidget):
         self._features = ClipperFeatures()
         self._lookup_enabled = True
         self._add_visible = True
+        # The gesture the pill was last asked to show at, and when: a features answer that lands
+        # after show_at places the pill again from it (or shows it, when it had no button).
+        self._gesture: Optional[tuple[int, int]] = None
+        self._gesture_at = 0.0
         self._desktop = Desktop.for_platform()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         # Show without activating so the focused app keeps its selection for the capture.
@@ -199,8 +204,26 @@ class ActionOverlay(QWidget):
         )
         self._check_button.setVisible(self._check_visible)
         self._resize_to_content()
-        if self.isVisible() and not self.button_count():
-            self.hide()
+        self._follow_gesture()
+
+    def _follow_gesture(self) -> None:
+        """After the buttons changed: keep the pill on screen for the gesture it is about.
+
+        A resize keeps the top-left corner, so a pill that grew at the right edge would run off
+        it: it is placed again, clamped for its new width. A pill with no button left is hidden;
+        one that had none when the gesture came (every switch was off) is shown now, while that
+        gesture is still the current one.
+        """
+        if self._gesture is None:
+            return
+        if not self.button_count():
+            if self.isVisible():
+                self._hide_now()
+            return
+        if self.isVisible():
+            self.move(*self._placement(*self._gesture))
+        elif time.monotonic() - self._gesture_at < _AUTO_HIDE_MS / 1000:
+            self._present()
 
     # -- geometry ------------------------------------------------------------------------
 
@@ -226,10 +249,17 @@ class ActionOverlay(QWidget):
         past the edge, where a frameless always-on-top window is clipped rather than
         scrollable-to. A right-hand column is a common place to be selecting text.
         """
+        self._gesture = (x, y)
+        self._gesture_at = time.monotonic()
         self._resize_to_content()
         if not self.button_count():
-            return  # every button switched off in omnia: nothing to offer
-        self.move(*self._placement(x, y))
+            return  # every button switched off in omnia: nothing to offer (yet)
+        self._present()
+
+    def _present(self) -> None:
+        """Show the pill at the current gesture, clamped, auto-hiding after a delay."""
+        assert self._gesture is not None
+        self.move(*self._placement(*self._gesture))
         self.show()
         self.raise_()
         # Float above the frontmost app, without stealing focus.
@@ -324,7 +354,15 @@ class ActionOverlay(QWidget):
             self._on_check()
 
     def _dismiss(self) -> None:
-        """Hide immediately and clear any hint state for the next gesture."""
+        """Hide immediately and clear any hint state for the next gesture.
+
+        The gesture is done with: a late features answer must not bring the pill back.
+        """
+        self._gesture = None
+        self._hide_now()
+
+    def _hide_now(self) -> None:
+        """Hide, with the auto-hide timer stopped and the count badge cleared."""
         self._hide_timer.stop()
         self.hide()
         self._badge.hide()

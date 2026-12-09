@@ -95,6 +95,9 @@ class LookupService(QObject):
         self._lookups = GenerationGuard()
         self._regenerations = GenerationGuard()
         self._checks = GenerationGuard()
+        # Only the latest features answer is wanted: an earlier one that timed out lands late,
+        # and fails open (every button), which would undo what omnia just said.
+        self._feature_asks = GenerationGuard()
 
     def _next_generation(self) -> int:
         """Start a new LOOKUP, superseding the previous one AND any regeneration in flight.
@@ -299,16 +302,20 @@ class LookupService(QObject):
     def refresh_features(self) -> None:
         """Ask omnia which buttons to show, in the background; emits :attr:`features_ready`.
 
-        Every answer is wanted (the latest one simply lands last), and a failure is an answer
-        too: every button, as before omnia had the switches.
+        Only the latest ask is answered: an earlier one may land after it (a timeout is slow,
+        and fails open). A failure is an answer too: every button, as before omnia had the
+        switches.
         """
         client = self._features
         if client is None:
             self.features_ready.emit(ClipperFeatures())
             return
+        generation = self._feature_asks.invalidate()
 
         def work() -> None:
-            self.features_ready.emit(client.fetch())
+            features = client.fetch()
+            if self._feature_asks.is_current(generation):
+                self.features_ready.emit(features)
 
         self._spawn(work, name="omnia-features")
 
