@@ -1,8 +1,17 @@
-# PR pipeline: tests -> Claude review -> gated auto-merge.
-# Same gate design as osirisQdt2810/omnia: merge needs green tests + an explicit
-# APPROVE verdict + the `automerge` label + an unchanged head commit.
-# A PR that modifies .github/workflows cannot pass review (Claude app
-# anti-tampering) and always needs a manual merge.
+# PR pipeline: tests beside the shared PR review -> gated auto-merge.
+#
+# The review is the shared workflow osirisQdt2810/omnia .github/workflows/pr-review.yml (the
+# PR-description check, the Claude review when REVIEW_CHAIN names claude, and the review gate;
+# its header has the rules and the caller contract). It runs in parallel with the tests and
+# returns ONE verdict. A PR auto-merges ONLY when ALL of these hold:
+#   1. the tests are green on the PR's head commit,
+#   2. the shared review's verdict is APPROVE (the PR description is complete and the review
+#      chain approved),
+#   3. the PR carries the `automerge` label at merge time,
+#   4. the head commit at merge time is exactly the one this run checked (--match-head-commit).
+# The repo variable REVIEW_CHAIN (e.g. "coderabbit,off") picks the reviewers; `claude` in it is
+# the only switch for the Claude review (its secret CLAUDE_CODE_OAUTH_TOKEN reaches the shared
+# workflow through `secrets: inherit`).
 
 name: PR Pipeline
 
@@ -41,140 +50,50 @@ jobs:
       - name: Run test suite
         run: pytest tests/ -q
 
-  pr-body:
-    name: PR description
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      # A template only PRE-FILLS the web UI — `gh pr create --body` bypasses it entirely, and
-      # that is how most of this repo's PRs are opened. So the format is checked here rather
-      # than hoped for. Headings only: what goes UNDER them is a judgement call a grep cannot
-      # make, but a missing section is unambiguous.
-      - name: Require the template's sections
-        env:
-          BODY: ${{ github.event.pull_request.body }}
-        run: |
-          # Normalise before matching: the GitHub web editor stores CRLF and readily leaves a
-          # trailing space on a heading line. Neither changes what the heading SAYS, and a
-          # format check that fails on invisible characters teaches people to ignore it.
-          normalised=$(printf '%s' "$BODY" | tr -d '\r' | sed 's/[[:space:]]*$//')
-          missing=()
-          while IFS= read -r heading; do
-            [ -z "$heading" ] && continue
-            grep -qxF "$heading" <<< "$normalised" || missing+=("$heading")
-          done <<'HEADINGS'
-          ## Context
-          ## Content / Changes
-          ## Test Plan
-          ### Test Details
-          ### Test Output / Feature Demonstration
-          HEADINGS
-          if [ ${#missing[@]} -gt 0 ]; then
-            printf 'PR description is missing required section(s):\n'
-            printf '  %s\n' "${missing[@]}"
-            printf '\nStart from .github/pull_request_template.md and keep every heading.\n'
-            printf 'A section that does not apply gets "N/A — <reason>", not a deletion.\n'
-            printf '\nAfter fixing the description, re-run this by toggling the automerge\n'
-            printf 'label — `edited` is deliberately not a trigger, so a typo fix does not\n'
-            printf 'restart six test legs and a Claude review.\n'
-            exit 1
-          fi
-          echo "All required sections present."
-
+  # The shared PR review: the PR description, the Claude review (only when REVIEW_CHAIN names
+  # claude) and the review gate, in parallel with the tests. Auto-merge reads its `verdict`.
   review:
-    name: Claude review
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    if: github.event.pull_request.draft == false
+    name: Review
+    uses: osirisQdt2810/omnia/.github/workflows/pr-review.yml@67729d3c0ccf9a4039f3868c8df85ef92ea9b437
     permissions:
       contents: read
       pull-requests: write
       issues: write
+      checks: read
       id-token: write
       actions: read
-    env:
-      HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
-    outputs:
-      verdict: ${{ steps.verdict.outputs.value }}
-    steps:
-      - name: Fail closed when the review credential is missing
-        if: env.HAS_TOKEN != 'true'
-        run: |
-          echo "::error::Neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is available. Refusing to skip review while auto-merge is possible."
-          exit 1
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Review the PR
-        uses: anthropics/claude-code-action@c3d45e8e941e1b2ad7b278c57482d9c5bf1f35b3 # v1.0.99
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          # ONE credential, never two. The action validates every key it is HANDED, not
-          # every key it needs, so an `anthropic_api_key:` line that resolves to the empty
-          # string (the secret is unset in this repo) fails the job before it makes any
-          # request at all: one turn, $0 spent, and a stack trace naming neither secret.
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # OFF because it authenticates differently from the rest of the action: the
-          # classifier constructs `new Anthropic({ apiKey })` directly, which has no OAuth
-          # path, so with only CLAUDE_CODE_OAUTH_TOKEN set it throws "Could not resolve
-          # authentication" and fails the whole job -- having spent $0, while the perfectly
-          # good OAuth token sits unused. It defaults to true, so it has to be switched off
-          # explicitly by anyone authenticating the way this repo does.
-          classify_inline_comments: false
-          prompt: |
-            Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
-
-            This is the Omnia desktop clipper — a standalone PyQt6 tray app (macOS, Windows,
-            Linux). House rules:
-            - Cross-platform first: platform-specific code (pyobjc/AX, win32, X11) stays behind
-              sys.platform guards and platform-marked deps; the app must import everywhere.
-            - Pure logic separated from Qt glue so tests run headless (the existing tests/
-              suite creates no QApplication — keep it that way).
-            - Never block the Qt event loop on network/OCR/accessibility calls.
-            - Capture/context rules: context resolution order is position -> focused element ->
-              PDF page; never return a sentence that does not contain the selected word; never
-              disturb the user's selection or clipboard beyond the documented synth-copy.
-
-            Inspect the change with `gh pr diff` and `gh pr view`, read surrounding code for
-            context, and judge correctness (a concrete failing scenario for every defect you
-            claim), cross-platform safety, tests, and the rules above.
-
-            Post findings as a single `gh pr comment` (clean PR: short summary; defective PR:
-            each blocking issue with file:line, failure scenario, suggested fix).
-
-            MANDATORY: the comment's LAST line must be exactly one of
-              VERDICT: APPROVE
-              VERDICT: BLOCKING
-            (the merge gate machine-reads it). Additionally, also write the same word to the
-            verdict file: `echo APPROVE > "$RUNNER_TEMP/verdict"` or
-            `echo BLOCKING > "$RUNNER_TEMP/verdict"`.
-            If neither the marker nor the file exists, the pipeline treats the review as BLOCKING.
-          claude_args: '--model claude-opus-5 --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(echo:*)"'
-      - name: Publish verdict
-        id: verdict
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          v=$(cat "$RUNNER_TEMP/verdict" 2>/dev/null || true)
-          if [ -z "$v" ]; then
-            echo "No verdict file — falling back to the VERDICT marker in claude[bot]'s comments."
-            v=$(gh api "repos/$REPO/issues/$PR/comments" \
-                  --jq '[.[] | select(.user.login == "claude[bot]" or .user.login == "claude") | .body] | join("\n")' \
-                | grep -oE 'VERDICT: (APPROVE|BLOCKING)' | tail -1 | awk '{print $2}' || true)
-          fi
-          if [ "$v" != "APPROVE" ]; then v=BLOCKING; fi
-          echo "value=$v" >> "$GITHUB_OUTPUT"
-          echo "Review verdict: $v"
+    with:
+      review-chain: ${{ vars.REVIEW_CHAIN }}
+      required-headings: |
+        ## Context
+        ## Content / Changes
+        ## Test Plan
+        ## Desktop clipper checklist
+      tools-ref: 67729d3c0ccf9a4039f3868c8df85ef92ea9b437
+      shards: '{}'
+      house-rules: |
+        This is the Omnia desktop clipper, a standalone PyQt6 tray app (macOS, Windows, Linux):
+        - Cross-platform first: platform-specific code (pyobjc/AX, win32, X11) stays behind
+          sys.platform guards and platform-marked deps; the app must import everywhere.
+        - Pure logic separated from Qt glue so tests run headless (the existing tests/
+          suite creates no QApplication; keep it that way).
+        - Never block the Qt event loop on network/OCR/accessibility calls.
+        - Capture/context rules: context resolution order is position -> focused element ->
+          PDF page; never return a sentence that does not contain the selected word; never
+          disturb the user's selection or clipboard beyond the documented synth-copy.
+        - New behavior needs tests; changed behavior needs updated tests.
+    secrets: inherit
 
   merge:
     name: Auto-merge
-    needs: [test, pr-body, review]
-    if: needs.review.outputs.verdict == 'APPROVE' && github.event.pull_request.draft == false
+    needs: [test, review]
+    # Explicit results, not the implicit success(): a skipped job inside the review (the Claude
+    # review when the chain does not name it) must not skip this one.
+    if: >-
+      ${{ !cancelled()
+          && needs.test.result == 'success'
+          && needs.review.outputs.verdict == 'APPROVE'
+          && github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -194,5 +113,5 @@ jobs:
             gh pr merge "$PR" --repo "$REPO" --merge --match-head-commit "$HEAD_SHA"
             echo "PR #$PR merged at $HEAD_SHA."
           else
-            echo "No automerge label — review is APPROVE but merging is left to a human."
+            echo "No automerge label — review approved but merging is left to a human."
           fi

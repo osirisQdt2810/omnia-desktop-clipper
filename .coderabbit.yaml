@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit's review of every PR. Its verdict feeds the PR pipeline's review gate
+# (.github/workflows/pr-pipeline.yml, REVIEW_CHAIN): while a thread CodeRabbit opened and
+# labelled Critical, Major or Minor is unresolved, auto-merge is blocked; Nitpick and Trivial
+# never block. A skipped review blocks too, so keep every push reviewed.
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    drafts: false
+    # Every push is reviewed: the review gate needs a review of the head, and CodeRabbit
+    # resolves the threads a push fixes.
+    auto_incremental_review: true
+    # Never pause after N reviewed commits (the default is 5): a paused review blocks the gate.
+    auto_pause_after_reviewed_commits: 0
+  path_filters:
+    - "!**/*.png"
+    - "!dist/**"
+    - "!build/**"
+    - "!*.spec"
+    - "!.github/scripts/fixtures/**"
+  path_instructions:
+    - path: "**"
+      instructions: |
+        This is the Omnia desktop clipper, a standalone PyQt6 app for Windows, macOS and
+        Linux (Python 3.10+). Review against the README's "Development" section and the
+        tests/architecture rules (import paths, package size, tests mirroring src/): the Qt
+        main thread never blocks on network or OCR work, platform-specific code stays behind
+        its platform module, and new behaviour comes with tests.
+        This repository is PUBLIC. Mark as Critical any personal or private data: a real
+        person's name, an e-mail address other than a GitHub noreply one, a home folder path
+        naming a real user, an IP address or host name of a real machine, a token or secret,
+        or an employer's name, domain or internal project. Neutral stand-ins
+        (/Users/learner, work.example.com, documentation address ranges) are fine.
+        Critical, Major and Minor block the merge: use them only for something that must be
+        fixed first. Style and optional improvements are Nitpick or Trivial.

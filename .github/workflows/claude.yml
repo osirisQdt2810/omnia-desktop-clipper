@@ -1,15 +1,6 @@
-# Mention-driven Claude: the repo owner (or a collaborator) comments
-# "@claude <ask>" on a PR or issue and Claude acts — typically
-# "@claude fix the review findings". Claude commits through the Claude GitHub
-# App's token, and app-token pushes DO create workflow runs, so the pipeline
-# re-tests and re-reviews the fix; with the automerge label present and an
-# APPROVE verdict, the loop closes without a human click.
-#
-# Guard rails: only OWNER/MEMBER/COLLABORATOR authors can trigger it (the repo
-# is public — without this, any stranger could burn the Claude quota), bot
-# events never trigger it, and the tool allowlist grants no raw `git` — commits
-# go through the action's own path, which targets the PR branch, never main.
-
+# Mention-driven Claude ("@claude <ask>" on a PR or issue, by the owner or a collaborator):
+# the shared workflow in osirisQdt2810/omnia (.github/workflows/claude.yml) does the work and
+# documents the guard rails; this repo only forwards its events, pinned to a commit.
 name: Claude (mention)
 
 on:
@@ -28,37 +19,13 @@ concurrency:
 
 jobs:
   claude:
-    if: >-
-      github.event.sender.type != 'Bot' &&
-      (
-        (github.event_name == 'issue_comment' &&
-         contains(github.event.comment.body, '@claude') &&
-         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-        (github.event_name == 'pull_request_review_comment' &&
-         contains(github.event.comment.body, '@claude') &&
-         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-        (github.event_name == 'pull_request_review' &&
-         contains(github.event.review.body, '@claude') &&
-         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)) ||
-        (github.event_name == 'issues' &&
-         (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')) &&
-         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    uses: osirisQdt2810/omnia/.github/workflows/claude.yml@67729d3c0ccf9a4039f3868c8df85ef92ea9b437
     permissions:
       contents: write
       pull-requests: write
       issues: write
       id-token: write
       actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: anthropics/claude-code-action@c3d45e8e941e1b2ad7b278c57482d9c5bf1f35b3 # v1.0.99
-        with:
-          # ONE credential — see the note in pr-pipeline.yml. An `anthropic_api_key:` line
-          # resolving to the empty string fails the job before it makes any request.
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          claude_args: '--model claude-opus-5 --allowedTools "Bash(pytest:*),Bash(pip install:*)"'
+    with:
+      allowed-tools: Bash(pytest:*),Bash(pip install:*)
+    secrets: inherit
