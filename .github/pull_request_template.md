@@ -45,3 +45,4 @@
 - **Message contract with the add-on**: does this change what is sent to Omnia? Both sides must
   survive a version skew — an older Omnia receiving this payload must not break.
 - **User-visible change / migration**: what will an existing user notice after the update?
+- **Tech debt**: fixed the open items in the files this PR touches (`Fixes td:<id>`).
