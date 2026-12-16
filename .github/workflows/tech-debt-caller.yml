@@ -25,6 +25,8 @@ jobs:
     concurrency:
       group: tech-debt
       cancel-in-progress: false
+      # FIFO: the default keeps one pending run and cancels it when a third merge joins.
+      queue: max
     steps:
       - name: Update the Tech debt issue
         # Never fails the pipeline (the collector also exits 0 on any error).

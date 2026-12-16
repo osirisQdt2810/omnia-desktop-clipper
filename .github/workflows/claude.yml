@@ -13,9 +13,8 @@ on:
   issues:
     types: [opened]
 
-concurrency:
-  group: claude-mention-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: false
+# No `concurrency` here: the called workflow holds claude-mention-<number> itself, and the same
+# group on the caller too would deadlock (GitHub cancels the nested run).
 
 jobs:
   claude:
