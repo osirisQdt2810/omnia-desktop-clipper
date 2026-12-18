@@ -10,15 +10,18 @@ speaks the **exact same AnkiConnect contract**, so the
 auto-generates the card with **no Anki-side change** (the add-on ships a matching
 `desktop_clipper` integration).
 
-Three ways to capture, all ending in a confirm popup → Anki:
+Three ways to capture, all ending in a new note in Anki (added straight away by default; turn
+**Add straight away, without the confirm popup** off in Settings to review the **Word** + its
+**Context** in a popup first):
 
 1. **Floating "+" (double-click / drag-select):** select a word or phrase in any app and a small
-   **"+"** appears near the cursor — click it → the popup opens. Like the web clipper's "+", but a
-   real OS overlay that works over any app. On by default; toggle in Settings.
-2. **Selection (hotkey):** select text in any app, press the global hotkey → a popup shows the
-   **Word** + its **Context** (the surrounding sentence) → **Add**.
+   **"+"** appears near the cursor — click it to add the note. Like the web clipper's "+", but a
+   real OS overlay that works over any app. On by default; toggle in Settings. In a browser it
+   stands aside by default, since the web clipper reads the page better.
+2. **Selection (hotkey):** select text in any app, press the global hotkey → the **Word** + its
+   **Context** (the surrounding sentence) are added.
 3. **OCR (hotkey):** press the OCR hotkey, **drag a rectangle** over anything on screen
-   (a scanned PDF, an image, a locked app) → the text is recognised on the CPU → same popup → **Add**.
+   (a scanned PDF, an image, a locked app) → the text is recognised on the CPU → added the same way.
 
 This folder is a **front-end client only**. It talks to Anki over HTTP through the
 [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on — it is not part of the
@@ -40,7 +43,7 @@ Python add-on.
  (macOS Accessibility; else = selection)           │
         └───────────────┬──────────────────────────┘
                         ▼
-        Popup near cursor:  Word (editable) + Context (editable)
+        (only with auto-add off) popup: Word + Context, editable
                         │  Add
                         ▼
         AnkiConnectClient ──POST──► http://127.0.0.1:8765
@@ -149,8 +152,9 @@ Settings are stored as JSON in your OS config directory:
 
 **Settings** offers the same choices as the web-clipper options: **Deck**, **Note type**, and the
 **Word/Context → field** map are **dropdowns populated live from AnkiConnect** (they fall back to
-editable text if Anki isn't running), plus the **Enabled** master switch, source tag, both hotkeys, autogen, the **floating "+"**
-toggle, and the AnkiConnect URL/key.
+editable text if Anki isn't running), plus the **Enabled** master switch, source tag, both
+hotkeys, autogen, adding straight away, the **floating "+"** and whether it shows in browsers,
+the lookup magnifier and its **Lookup service URL**, and the AnkiConnect URL/key.
 
 ---
 
@@ -161,8 +165,11 @@ same via the OS accessibility layer:
 
 - **macOS** — reads the focused element's text via the Accessibility API and extracts the
   enclosing sentence (needs the Accessibility permission; see below).
-- **Windows / Linux, or on any failure** — the context falls back to the selection itself; you can
-  always edit both fields in the popup.
+- **Windows** — the same through UI Automation.
+- **PDFs** — when the accessibility layer exposes no text, the sentence is read from the PDF
+  itself (PDFKit on macOS, pypdf elsewhere).
+- **Linux, or on any failure** — the context falls back to the selection itself; with auto-add
+  off you can edit both fields in the popup.
 
 ## OCR — when to use it
 
@@ -201,10 +208,10 @@ a clipped note is tagged:
 ["omnia-desktop-clipper", "omnia-autogen"]
 ```
 
-Enable auto-generation for it in Anki under **Tools → Omnia** → the **Smart Notes** plugin's
-**Configure** → **Integrations** tab (toggle *Omnia Desktop Clipper*). The source tag is
-configurable in Settings (e.g. set it to `omnia-web-clipper`
-to share the browser clipper's toggle).
+Enable auto-generation for it on Omnia's **Clippers** page (**Tools → Omnia → AI → Features →
+Clippers**): tick the box under **(+) New notes with Smart Notes** in the Desktop clipper's panel;
+it is off until you tick it. The source tag is configurable in Settings (e.g. set it to
+`omnia-web-clipper` to share the browser clipper's box).
 
 ---
 
@@ -268,6 +275,12 @@ original clipboard. For text you can't select, use the **OCR** path.
 | `autogen`         | `true`                                      | Also tag `omnia-autogen` for auto-generation. |
 | `hotkey`          | `<cmd>+<shift>+a` / `<ctrl>+<shift>+a`      | Selection-capture global hotkey.              |
 | `ocr_hotkey`      | `<cmd>+<shift>+o` / `<ctrl>+<shift>+o`      | Screen-OCR global hotkey.                     |
+| `enabled`         | `true`                                      | Master switch (hotkeys + floating "+").       |
+| `plus_overlay`    | `true`                                      | Floating "+" on double-click / drag-select.   |
+| `skip_in_browsers`| `true`                                      | No "+" inside browsers.                       |
+| `auto_add`        | `true`                                      | Add at once, without the confirm popup.       |
+| `lookup_enabled`  | `true`                                      | The lookup magnifier beside the "+".          |
+| `lookup_url`      | `http://127.0.0.1:8766`                     | Omnia's lookup service (not AnkiConnect).     |
 
 ---
 
@@ -340,8 +353,8 @@ src/omnia_desktop_clipper/
 ### Roadmap
 
 Done: hotkey + clipboard selection, the floating **"+"** overlay on double-click/drag (global
-mouse hook), **context** via macOS Accessibility (fallback elsewhere), **CPU OCR** screen capture,
-AnkiConnect-backed settings, the dedicated add-on integration, and **PyInstaller packaging**
-(`build.py`). Next: Windows UIA / Linux X11 context backends, and only showing the "+" when text
-is actually selected (currently it shows on any double-click / drag).
+mouse hook, shown only when something was selected), **context** via macOS Accessibility and
+Windows UI Automation (and PDF text), **CPU OCR** screen capture, AnkiConnect-backed settings,
+the lookup, regenerate and phrase-check panels, the dedicated add-on integration, and
+**PyInstaller packaging** (`build.py`). Next: a Linux X11 context backend.
 ```
