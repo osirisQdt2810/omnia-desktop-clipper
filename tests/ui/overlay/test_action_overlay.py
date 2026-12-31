@@ -291,3 +291,80 @@ class TestThePillActsOnTheRightButton:
         overlay = ActionOverlay(lambda: None, on_lookup=lambda: None)
 
         overlay._handle_check()  # the button is hidden, but the slot must still be safe
+
+
+class TestTheTranslateButton:
+    """Shown only when omnia says it can translate; a fourth button the pill has room for."""
+
+    def _overlay(self, pressed=None):
+        return ActionOverlay(
+            lambda: None,
+            on_lookup=lambda: None,
+            on_check=lambda: None,
+            on_translate=lambda: pressed.append("translate"),
+        )
+
+    def test_it_waits_for_omnia_to_say_so(self, qapp):
+        overlay = self._overlay()
+        assert overlay.button_count() == 3
+
+        overlay.set_features(ClipperFeatures())
+        assert overlay.button_count() == 3
+
+        overlay.set_features(ClipperFeatures(translate=True))
+        assert overlay.button_count() == 4
+        assert overlay.width() == _expected(4)
+        assert overlay._translate_button.isVisibleTo(overlay)
+
+        overlay.set_features(ClipperFeatures(translate=False))
+        assert overlay.button_count() == 3
+        assert overlay.width() == _expected(3)
+
+    def test_settings_lookup_toggle_hides_it_too(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(ClipperFeatures(translate=True))
+
+        overlay.set_lookup_enabled(False)
+
+        assert overlay.button_count() == 1
+
+    def test_a_build_without_the_callback_never_shows_it(self, qapp):
+        overlay = ActionOverlay(lambda: None)
+
+        overlay.set_features(ClipperFeatures(translate=True))
+
+        assert overlay.button_count() == 1
+
+    def test_it_comes_after_the_wand_inside_the_pill(self, qapp):
+        overlay = self._overlay()
+        overlay.set_features(ClipperFeatures(translate=True))
+        overlay.show_at(300, 200)
+
+        wand, translate = overlay._check_button, overlay._translate_button
+
+        assert translate.x() == wand.x() + _BUTTON + _GAP
+        assert translate.geometry().right() + _PAD < overlay.width()
+        overlay.dismiss()
+
+    def test_arriving_at_the_right_edge_it_stays_on_screen(self, qapp):
+        from PyQt6.QtGui import QGuiApplication
+
+        area = QGuiApplication.primaryScreen().availableGeometry()
+        overlay = self._overlay()
+        overlay.show_at(area.right() - 5, 100)
+
+        overlay.set_features(ClipperFeatures(translate=True))
+
+        assert overlay.x() + overlay.width() <= area.right() + 1
+        overlay.dismiss()
+
+    def test_pressing_it_calls_back_and_dismisses(self, qapp):
+        pressed: list[str] = []
+        overlay = self._overlay(pressed)
+        overlay.set_features(ClipperFeatures(translate=True))
+        overlay.show_at(300, 200)
+
+        overlay._translate_button.click()
+
+        assert pressed == ["translate"]
+        assert not overlay.isVisible()

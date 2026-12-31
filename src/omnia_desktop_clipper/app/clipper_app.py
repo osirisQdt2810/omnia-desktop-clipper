@@ -6,8 +6,8 @@ The work is done by the parts it wires:
   hook, delivered on the Qt main thread;
 * :class:`~.capture_controller.CaptureController` — every capture path, ending in the one gate
   that decides whether the confirm popup is shown;
-* :class:`~.lookup_controller.LookupController` — the lookup and correction panels and the
-  service that answers them;
+* :class:`~.lookup_controller.LookupController` — the lookup, correction and translation
+  panels and the service that answers them;
 * :class:`~.mac_accessibility.MacAccessibility` — the macOS Accessibility grant and AX warm-up.
 
 What stays here is what spans them: the config and the AnkiConnect client they share, the tray,
@@ -97,6 +97,7 @@ class ClipperApp(QObject):
             self._capture.add_pending,
             on_lookup=self._lookup.open_lookup,
             on_check=self._lookup.open_check,
+            on_translate=self._lookup.open_translate,
         )
         self._plus_overlay.set_lookup_enabled(self._config.lookup_enabled)
         self._lookup.hint.connect(self._plus_overlay.set_lookup_hint)

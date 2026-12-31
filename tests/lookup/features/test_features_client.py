@@ -95,3 +95,25 @@ class TestAnOlderOmnia:
             server.server_close()
 
         assert features == _ALL_ON
+
+
+class TestTranslate:
+    """Newer than the switches, so the other way round: shown only when omnia says so."""
+
+    @pytest.mark.parametrize(
+        ("payload", "shown"),
+        [
+            ({"translate": True}, True),
+            ({"translate": False}, False),
+            ({"translate": 1}, False),
+            ({"lookup": True}, False),
+        ],
+    )
+    def test_only_an_explicit_true_shows_it(self, payload, shown):
+        assert FeaturesClient(transport=lambda _url: payload).fetch().translate is shown
+
+    def test_omnia_not_answering_hides_it(self):
+        def transport(_url):
+            raise urllib.error.URLError("refused")
+
+        assert FeaturesClient(transport=transport).fetch().translate is False

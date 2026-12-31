@@ -53,6 +53,7 @@ def make(qapp):
     for controller in made:
         controller._lookup_panel.hide()
         controller._correction_panel.hide()
+        controller._translation_panel.hide()
 
 
 class TestTheMagnifierHint:
@@ -156,3 +157,82 @@ class TestNewSettings:
         assert asked == [controller._service]
         before.features_ready.emit(ClipperFeatures(lookup=False))  # the old omnia, late
         assert heard == []
+
+
+class TestTranslating:
+    @staticmethod
+    def _recorded(controller, monkeypatch) -> list:
+        asked: list = []
+        monkeypatch.setattr(
+            controller._service, "translate", lambda *args: asked.append(args)
+        )
+        return asked
+
+    def test_it_asks_in_the_language_from_settings(self, make, monkeypatch) -> None:
+        controller, _hints = make("Hello")
+        controller.update(
+            Config(lookup_url="http://127.0.0.1:9", translate_into="Korean"), None
+        )
+        asked = self._recorded(controller, monkeypatch)
+
+        controller.open_translate()
+
+        assert controller._translation_panel.isVisible()
+        ticket = controller._translation_panel.ticket()
+        assert asked == [("Hello", "Korean", False, ticket)]
+
+    def test_the_panels_picker_asks_without_changing_the_setting(
+        self, make, monkeypatch
+    ) -> None:
+        controller, _hints = make("Hello")
+        asked = self._recorded(controller, monkeypatch)
+        controller.open_translate()
+
+        controller._translation_panel._switch("French")
+
+        ticket = controller._translation_panel.ticket()
+        assert asked[-1] == ("Hello", "French", False, ticket)
+        assert controller._config.translate_into == "Vietnamese"
+
+    def test_the_services_answers_reach_the_panel(self, make, monkeypatch) -> None:
+        from omnia_desktop_clipper.lookup.translation import Translation
+
+        controller, _hints = make("Hello")
+        self._recorded(controller, monkeypatch)
+        controller.open_translate()
+        panel = controller._translation_panel
+
+        controller._service.translate_failed.emit("Hello", "No.", panel.ticket())
+        assert panel._state.error == "No."
+        answer = Translation("Xin chào")
+        controller._service.translated.emit("Hello", answer, panel.ticket())
+
+        assert panel._state.translation == answer
+
+    def test_only_one_panel_is_open(self, make, monkeypatch) -> None:
+        controller, _hints = make("Hello")
+        self._recorded(controller, monkeypatch)
+        monkeypatch.setattr(controller._service, "check", lambda *_args: None)
+        controller.open_check()
+
+        controller.open_translate()
+        assert not controller._correction_panel.isVisible()
+
+        controller.open_check()
+        assert not controller._translation_panel.isVisible()
+
+    def test_a_new_selection_dismisses_it(self, make, monkeypatch) -> None:
+        controller, _hints = make("Hello")
+        self._recorded(controller, monkeypatch)
+        controller.open_translate()
+
+        controller.dismiss()
+
+        assert not controller._translation_panel.isVisible()
+
+    def test_with_no_selection_nothing_opens(self, make) -> None:
+        controller, _hints = make("")
+
+        controller.open_translate()
+
+        assert not controller._translation_panel.isVisible()

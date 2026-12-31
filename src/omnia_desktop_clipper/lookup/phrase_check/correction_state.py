@@ -9,7 +9,8 @@ The staleness rule is the sharp one. The register toggle re-asks for the **same 
 answers for one selection can be in flight at once, and the slow first one may land long after
 the user switched — silently reverting the panel and flipping the toggle back under them.
 Neither the phrase nor the register can tell those apart (the answer's own register is adopted
-when it arrives), so each request carries a ticket and only the latest is ever wanted.
+when it arrives), so each request carries a ticket and only the latest is ever wanted (see
+:class:`~omnia_desktop_clipper.lookup.panel_request.PanelRequest`).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import html
 from dataclasses import dataclass, field
 from typing import Optional
 
+from ..panel_request import PanelRequest
 from .correction import MODES, SPOKEN, WRITTEN, Correction
 
 #: What the register buttons say. Short because it is a two-item switch, and a sentence on each
@@ -55,7 +57,7 @@ def rich_rewrite(correction: Optional[Correction]) -> str:
 
 
 @dataclass
-class CorrectionState:
+class CorrectionState(PanelRequest):
     """Everything the correction panel needs to draw itself.
 
     Held by the panel, mutated by it, and read by its renderer — so a test can drive the whole
@@ -63,19 +65,13 @@ class CorrectionState:
     building a widget.
     """
 
-    #: The phrase being corrected.
-    phrase: str = ""
     #: The register the panel is showing. Set from what was ASKED for while waiting, then from
     #: what came back — the two can differ, because an empty request lets omnia decide.
     mode: str = WRITTEN
     #: The answer, once there is one.
     correction: Optional[Correction] = None
-    #: The message, when the check could not run.
-    error: str = ""
     #: Which fixes have their explanation showing, by index.
     open_explanations: set[int] = field(default_factory=set)
-    #: Which request the panel is waiting for. Only its answer is ever accepted.
-    ticket: int = 0
     #: omnia's sentence about where a saved card went, or "" when this one has not been saved.
     #: Kept in the STATE rather than written onto the button: the panel redraws for its own
     #: reasons (an explanation opening, a register switching), and a label poked into a widget
@@ -102,11 +98,9 @@ class CorrectionState:
         decides, and until it answers there is nothing truthful to light up, so the toggle shows
         the default and is corrected by the answer.
         """
-        self.ticket += 1
-        self.phrase = phrase
+        ticket = self.begin(phrase)
         self.mode = mode if mode in MODES else WRITTEN
         self.correction = None
-        self.error = ""
         self.open_explanations = set()
         # A new request is a new card to keep. Carrying "Saved" across would put a disabled
         # button over a correction nobody has kept — and carrying either of the other two would
@@ -114,11 +108,11 @@ class CorrectionState:
         self.saved = ""
         self.saving = False
         self.save_error = ""
-        return self.ticket
+        return ticket
 
     def accept(self, ticket: int, correction: Correction) -> bool:
         """Take an answer if it is still the one being waited for. Returns whether it landed."""
-        if ticket != self.ticket:
+        if not self.is_wanted(ticket):
             return False
         self.correction = correction
         self.error = ""
@@ -136,7 +130,7 @@ class CorrectionState:
         replace a perfectly good correction with a red message about a request nobody is waiting
         for.
         """
-        if ticket != self.ticket:
+        if not self.is_wanted(ticket):
             return False
         self.error = message
         self.correction = None

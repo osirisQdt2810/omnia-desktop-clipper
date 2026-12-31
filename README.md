@@ -67,10 +67,22 @@ Clippers**; the **Desktop clipper** panel has four switches:
 - **🪄 Fix a phrase** — the wand. A phrase you save from the correction panel goes to the deck and
   note type set under this switch.
 
+The **translate** button (indigo) shows when Omnia says it can translate; see
+[Translate a selection](#translate-a-selection).
+
 The app asks Omnia when it starts and again with every selection, so a switch changed in Anki
 applies from the next selection on. If Omnia is not running, or is older than these switches,
-every button shows, as before. The app's own **Lookup** setting still hides the magnifier and the
-wand on this computer.
+every button except translate shows, as before. The app's own **Lookup** setting still hides the
+magnifier, the wand and the translate button on this computer.
+
+### Translate a selection
+
+Select text and press the translate button beside the wand: a panel shows the translation, with a
+**Copy** button. It translates into the language set in **Settings → Translate into** (Vietnamese
+unless you change it). To read the same text in another language, pick one in the panel; that
+changes this panel only, not the setting.
+
+If the button is missing, update Omnia and check that its Translate feature is on.
 
 ---
 
@@ -154,7 +166,8 @@ Settings are stored as JSON in your OS config directory:
 **Word/Context → field** map are **dropdowns populated live from AnkiConnect** (they fall back to
 editable text if Anki isn't running), plus the **Enabled** master switch, source tag, both
 hotkeys, autogen, adding straight away, the **floating "+"** and whether it shows in browsers,
-the lookup magnifier and its **Lookup service URL**, and the AnkiConnect URL/key.
+the lookup magnifier and its **Lookup service URL**, the language to **Translate into**, and the
+AnkiConnect URL/key.
 
 ---
 
@@ -281,6 +294,7 @@ original clipboard. For text you can't select, use the **OCR** path.
 | `auto_add`        | `true`                                      | Add at once, without the confirm popup.       |
 | `lookup_enabled`  | `true`                                      | The lookup magnifier beside the "+".          |
 | `lookup_url`      | `http://127.0.0.1:8766`                     | Omnia's lookup service (not AnkiConnect).     |
+| `translate_into`  | `Vietnamese`                                | Translate's language, by its English name.    |
 
 ---
 
@@ -315,7 +329,7 @@ src/omnia_desktop_clipper/
 │   ├── trigger_bridge.py     # TriggerBridge: hotkeys + mouse hook -> Qt main thread
 │   ├── capture_controller.py # CaptureController: hotkey / OCR / gesture capture -> one gate
 │   ├── capture_action.py     # CaptureAction: add now, ask first, or drop  (pure)
-│   ├── lookup_controller.py  # LookupController: the lookup + correction panels and their service
+│   ├── lookup_controller.py  # LookupController: the lookup, correction + translation panels
 │   └── mac_accessibility.py  # MacAccessibility: AX trust, grant prompt, AX warm-up (macOS)
 ├── triggers/           # GlobalHotkey, GlobalMouseWatcher (pynput), SelectionGestureDetector (pure)
 ├── capture/            # selection -> word + context
@@ -330,15 +344,19 @@ src/omnia_desktop_clipper/
 │   ├── search/         # LookupClient + its views                     (/lookup, /media)
 │   ├── regeneration/   # GenerateClient, GenerateOutcome, RegenerationState  (/generate)
 │   ├── phrase_check/   # CheckClient, Correction, CorrectionState     (/check, /check/save)
+│   ├── translation/    # TranslateClient, languages, TranslationState  (/translate)
 │   ├── features/       # FeaturesClient + ClipperFeatures: which buttons show  (/features)
-│   ├── http.py         # the JSON POST transport two of them share
+│   ├── http.py         # the JSON POST transport they share
 │   ├── generation_guard.py   # which late answers are still wanted
+│   ├── panel_request.py      # PanelRequest: which answer a panel is waiting for
 │   └── service.py      # LookupService: every request off the Qt main thread
 ├── ui/                 # the windows
 │   ├── overlay/        # ActionOverlay (the "+" pill) + pill geometry, OCR region overlay
-│   ├── popover.py      # Popover: the anchored, fading window both panels are
+│   ├── popover.py      # Popover: the anchored, fading window every panel is
 │   ├── lookup_panel/   # LookupPanel + card header, field list, media, panel state
+│   ├── answer_panel.py # AnswerPanel: what the next two share (late answers, messages, Copy)
 │   ├── correction_panel/     # CorrectionPanel + fix list
+│   ├── translation_panel/    # TranslationPanel + language picker, plain text view
 │   ├── style/          # theme, icons, flow layout
 │   ├── capture_popup.py      # the confirm popup
 │   ├── settings_dialog.py    # Settings (AnkiConnect-backed pickers)
@@ -355,6 +373,6 @@ src/omnia_desktop_clipper/
 Done: hotkey + clipboard selection, the floating **"+"** overlay on double-click/drag (global
 mouse hook, shown only when something was selected), **context** via macOS Accessibility and
 Windows UI Automation (and PDF text), **CPU OCR** screen capture, AnkiConnect-backed settings,
-the lookup, regenerate and phrase-check panels, the dedicated add-on integration, and
+the lookup, regenerate, phrase-check and translation panels, the dedicated add-on integration, and
 **PyInstaller packaging** (`build.py`). Next: a Linux X11 context backend.
 ```

@@ -7,7 +7,7 @@ the web clipper's ``icon.svg`` (same ``#2d6cdf`` mark) — no image asset or SVG
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QBrush, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 
 _BRAND_BLUE = (
     "#2d6cdf"  # the Omnia clipper mark blue (matches omnia-web-clipper icon.svg)
@@ -130,4 +130,53 @@ def wand_icon(color: str = "#ffffff") -> QIcon:
     icon = QIcon()
     for size in (16, 32, 64, 128):
         icon.addPixmap(wand_pixmap(size, color))
+    return icon
+
+
+#: The translate glyph on a unit square: the strokes of a "文"-like mark, upper-left, and of a
+#: letter "A", lower-right.
+_TRANSLATE_STROKES = (
+    ((0.30, 0.08), (0.30, 0.20)),  # the dot over the bar
+    ((0.08, 0.22), (0.54, 0.22)),  # the bar
+    ((0.44, 0.22), (0.36, 0.42), (0.10, 0.62)),  # one leg, to the lower-left
+    ((0.18, 0.24), (0.26, 0.42), (0.42, 0.56)),  # the other, to the lower-right
+    ((0.48, 0.92), (0.70, 0.40), (0.92, 0.92)),  # the two sides of the A
+    ((0.56, 0.75), (0.84, 0.75)),  # its crossbar
+)
+
+
+def translate_pixmap(size: int = 128, color: str = "#ffffff") -> QPixmap:
+    """Render the translate glyph (a "文"-like mark and an "A") on a transparent background.
+
+    Thinner than the other glyphs (9% of the side): it has twice the strokes in the same space.
+    Drawn rather than written, so it does not depend on the fonts installed.
+
+    Args:
+        size: Pixel size of the square pixmap.
+        color: Stroke colour of the glyph.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(QColor(color))
+    pen.setWidthF(size * 0.09)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    for start, *rest in _TRANSLATE_STROKES:
+        path = QPainterPath(QPointF(start[0] * size, start[1] * size))
+        for x, y in rest:
+            path.lineTo(x * size, y * size)
+        painter.drawPath(path)
+    painter.end()
+    return pixmap
+
+
+def translate_icon(color: str = "#ffffff") -> QIcon:
+    """Return the icon used by the translate button."""
+    icon = QIcon()
+    for size in (16, 32, 64, 128):
+        icon.addPixmap(translate_pixmap(size, color))
     return icon

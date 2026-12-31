@@ -17,12 +17,14 @@ Three behaviours matter beyond "don't block":
 * **Phrase checking.** A third route, and the one with the sharpest staleness rule: the
   register toggle re-asks for the SAME phrase, so two answers for one selection can be in
   flight at once. Only the latest is wanted, which is what its own guard is for.
+* **Translation.** The same rule as a check (its language picker re-asks for the same text), so
+  both run through :meth:`LookupService._ask_latest`, each with its own guard and signals.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -32,6 +34,7 @@ from .generation_guard import GenerationGuard
 from .phrase_check import CheckClient, CheckError
 from .regeneration import GenerateClient, GenerateError
 from .search import LookupClient, LookupUnavailableError, LookupView
+from .translation import TranslateClient, TranslateError
 
 
 class LookupService(QObject):
@@ -69,6 +72,11 @@ class LookupService(QObject):
     saved = pyqtSignal(str, str, int)
     # (phrase, message, ticket) — it could not be. The note was NOT written.
     save_failed = pyqtSignal(str, str, int)
+    # (text, Translation, ticket) — a completed translation, on the Qt main thread. The ticket is
+    # the caller's, as for ``checked``: the panel's language picker starts requests of its own.
+    translated = pyqtSignal(str, object, int)
+    # (text, message, ticket) — it could not be translated. The message is shown as-is.
+    translate_failed = pyqtSignal(str, str, int)
     # (ClipperFeatures) — which buttons omnia says to show, on the Qt main thread.
     features_ready = pyqtSignal(object)
 
@@ -78,6 +86,7 @@ class LookupService(QObject):
         generator: Optional[GenerateClient] = None,
         checker: Optional[CheckClient] = None,
         features: Optional[FeaturesClient] = None,
+        translator: Optional[TranslateClient] = None,
     ) -> None:
         """Wrap ``client`` (and the write clients, when available) in threads.
 
@@ -85,16 +94,19 @@ class LookupService(QObject):
             client: The read-only lookup/media client.
             generator: The mutating ``/generate`` client. ``None`` disables regeneration.
             checker: The ``/check`` client. ``None`` disables phrase checking.
-            features: The ``/features`` client. ``None``: every button, always.
+            features: The ``/features`` client. ``None``: the default buttons, always.
+            translator: The ``/translate`` client. ``None`` disables translation.
         """
         super().__init__()
         self._client = client
         self._generator = generator
         self._checker = checker
         self._features = features
+        self._translator = translator
         self._lookups = GenerationGuard()
         self._regenerations = GenerationGuard()
         self._checks = GenerationGuard()
+        self._translations = GenerationGuard()
         # Only the latest features answer is wanted: an earlier one that timed out lands late,
         # and fails open (every button), which would undo what omnia just said.
         self._feature_asks = GenerationGuard()
@@ -103,13 +115,14 @@ class LookupService(QObject):
         """Start a new LOOKUP, superseding the previous one AND any regeneration in flight.
 
         A regeneration is only wanted while its note is the one the user is looking at, and a
-        new lookup is precisely the moment they stop looking at it. The same goes for a check:
-        it is an answer about the text that WAS selected, and left to land over a new selection
+        new lookup is precisely the moment they stop looking at it. The same goes for a check
+        or a translation: it is an answer about the text that WAS selected, and left to land over a new selection
         it is not stale decoration but a wrong answer to the question on screen. ``probe``
         deliberately does NOT come through here — see its docstring.
         """
         self._regenerations.invalidate()
         self._checks.invalidate()
+        self._translations.invalidate()
         return self._lookups.invalidate()
 
     def _is_current(self, generation: int) -> bool:
@@ -278,33 +291,96 @@ class LookupService(QObject):
                 phrase, "Checking a phrase is not available in this build.", ticket
             )
             return
-        generation = self._checks.invalidate()
         checker = self._checker
+        self._ask_latest(
+            lambda: checker.check(phrase, mode, refresh),
+            guard=self._checks,
+            refusal=CheckError,
+            unexpected="The check failed unexpectedly.",
+            on_answer=lambda answer: self.checked.emit(phrase, answer, ticket),
+            on_failure=lambda why: self.check_failed.emit(phrase, why, ticket),
+            name="omnia-check",
+        )
+
+    def cancel_translation(self) -> None:
+        """Abandon a translation in flight, for the reason :meth:`cancel_check` abandons a check."""
+        self._translations.invalidate()
+
+    def translate(
+        self, text: str, target: str, refresh: bool = False, ticket: int = 0
+    ) -> None:
+        """Translate ``text`` in the background; emits :attr:`translated` or
+        :attr:`translate_failed`.
+
+        Supersedes its predecessors, like :meth:`check`: picking another language re-asks for the
+        same text, and only the latest answer is wanted.
+
+        Args:
+            text: The selected text.
+            target: The language to translate into, by its English name.
+            refresh: True to ignore omnia's remembered answer and ask again.
+            ticket: The caller's own token, echoed back with the answer. Opaque here.
+        """
+        phrase = (text or "").strip()
+        if not phrase:
+            return
+        if self._translator is None:
+            self.translate_failed.emit(
+                phrase, "Translating is not available in this build.", ticket
+            )
+            return
+        translator = self._translator
+        self._ask_latest(
+            lambda: translator.translate(phrase, target, refresh),
+            guard=self._translations,
+            refusal=TranslateError,
+            unexpected="The translation failed unexpectedly.",
+            on_answer=lambda answer: self.translated.emit(phrase, answer, ticket),
+            on_failure=lambda why: self.translate_failed.emit(phrase, why, ticket),
+            name="omnia-translate",
+        )
+
+    def _ask_latest(
+        self,
+        ask: Callable[[], object],
+        *,
+        guard: GenerationGuard,
+        refusal: type[Exception],
+        unexpected: str,
+        on_answer: Callable[[object], None],
+        on_failure: Callable[[str], None],
+        name: str,
+    ) -> None:
+        """Run ``ask`` on a worker thread and report it, unless a newer request superseded it.
+
+        Args:
+            ask: The blocking request.
+            guard: Says which request of this kind is the latest; this one becomes it.
+            refusal: The client's own error, whose message is shown as-is.
+            unexpected: The message for any other error (its details stay out of the panel).
+            on_answer: Emits the answer.
+            on_failure: Emits the message.
+            name: The worker thread's name.
+        """
+        generation = guard.invalidate()
 
         def work() -> None:
             try:
-                correction = checker.check(phrase, mode, refresh)
-            except CheckError as exc:
-                if self._checks.is_current(generation):
-                    self.check_failed.emit(phrase, str(exc), ticket)
+                answer = ask()
+            except Exception as exc:
+                if guard.is_current(generation):
+                    on_failure(str(exc) if isinstance(exc, refusal) else unexpected)
                 return
-            except Exception:
-                if self._checks.is_current(generation):
-                    self.check_failed.emit(
-                        phrase, "The check failed unexpectedly.", ticket
-                    )
-                return
-            if self._checks.is_current(generation):
-                self.checked.emit(phrase, correction, ticket)
+            if guard.is_current(generation):
+                on_answer(answer)
 
-        self._spawn(work, name="omnia-check")
+        self._spawn(work, name=name)
 
     def refresh_features(self) -> None:
         """Ask omnia which buttons to show, in the background; emits :attr:`features_ready`.
 
         Only the latest ask is answered: an earlier one may land after it (a timeout is slow,
-        and fails open). A failure is an answer too: every button, as before omnia had the
-        switches.
+        and fails open). A failure is an answer too: the default buttons.
         """
         client = self._features
         if client is None:
