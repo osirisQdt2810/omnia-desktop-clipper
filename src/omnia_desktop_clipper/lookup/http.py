@@ -1,7 +1,7 @@
 """POST JSON to omnia's loopback service, and read the error it sends back.
 
-The regeneration route (``/generate``) and the phrase-check routes (``/check``,
-``/check/save``) talk to the same service in the same shape: a JSON body in, a JSON object out,
+The regeneration route (``/generate``), the phrase-check routes (``/check``, ``/check/save``)
+and the translation route (``/translate``) talk to the same service in the same shape: a JSON body in, a JSON object out,
 and on failure an ``{"error": …}`` body worth more than the status code. One transport and one
 reader of that error body, rather than a copy per route that can drift.
 

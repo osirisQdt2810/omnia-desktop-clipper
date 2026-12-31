@@ -27,8 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Optional
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -46,16 +45,16 @@ from ...lookup.phrase_check import (
     mode_label,
     rich_rewrite,
 )
-from ..popover import Popover
+from ..answer_panel import AnswerPanel
 from .fix_list import FixList
 
 _WIDTH = 440
-#: How long the Copy button says it worked before going back to offering to do it again.
-_COPIED_MS = 1400
 
 
-class CorrectionPanel(Popover):
+class CorrectionPanel(AnswerPanel):
     """A frameless, focusable panel showing what omnia says about a phrase."""
+
+    _state: CorrectionState
 
     def __init__(
         self,
@@ -73,30 +72,11 @@ class CorrectionPanel(Popover):
                 UI thread. ``None`` hides the button. The answer comes back through
                 :meth:`report_saved`.
         """
-        super().__init__(_WIDTH)
+        super().__init__(_WIDTH, CorrectionState(), action_style="correctAction")
         self._on_check = on_check
         self._on_save = on_save
-        self._state = CorrectionState()
-        self._position = (0, 0)
-        self._copy_button: Optional[QPushButton] = None
         self._save_button: Optional[QPushButton] = None
         self._fix_list = FixList(on_toggle=self._toggle_explanation)
-
-    def hideEvent(self, event) -> None:  # noqa: N802 - Qt's own name
-        """Abandon whatever request was in flight when the panel went away.
-
-        Dismissing the panel is the user saying they are done with that answer, and
-        :meth:`_present` shows, raises and ACTIVATES unconditionally — so an answer accepted
-        after a dismissal does not merely draw into a hidden widget, it pops the panel back onto
-        the screen at the old position and takes keyboard focus from whatever the user has since
-        started typing in.
-
-        Bumping the ticket here rather than checking ``isVisible()`` in each entry point,
-        because ``hideEvent`` is the one place every dismissal route passes through: Escape, the
-        WindowDeactivate auto-hide, and an explicit ``hide()`` from a new selection.
-        """
-        self._state.ticket += 1
-        super().hideEvent(event)
 
     # -- states --------------------------------------------------------------------------
 
@@ -107,35 +87,19 @@ class CorrectionPanel(Popover):
         has moved on from can be dropped rather than drawn over the one they are reading.
         """
         ticket = self._state.start(phrase, mode)
-        self._position = position
-        self._render()
-        self._present(position)
+        self._open(position)
         return ticket
 
     def apply_correction(self, ticket: int, correction: Correction) -> None:
         """Show an answer, if it is still the one being waited for."""
         if not self._state.accept(ticket, correction):
             return
-        self._render()
-        self._present(self._position, fresh=False)
-
-    def report_failure(self, ticket: int, message: str) -> None:
-        """Show that the check could not run, if it is still the one being waited for."""
-        if not self._state.fail(ticket, message):
-            return
-        self._render()
-        self._present(self._position, fresh=False)
-
-    def ticket(self) -> int:
-        """The request currently being waited for."""
-        return self._state.ticket
+        self._redraw()
 
     # -- rendering -----------------------------------------------------------------------
 
     def _forget_content(self) -> None:
-        # The old content owns these buttons; drop the handles with them, or a later "Copied"
-        # would be written onto a widget Qt has already deleted.
-        self._copy_button = None
+        super()._forget_content()
         self._save_button = None
 
     def _render(self) -> None:
@@ -198,13 +162,6 @@ class CorrectionPanel(Popover):
             row.addWidget(button)
         return band
 
-    @staticmethod
-    def _message(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("lookupSubtitle")
-        label.setWordWrap(True)
-        return label
-
     def _final(self, correction: Correction) -> QWidget:
         """The rewritten phrase, with the changed words marked, and a Copy button."""
         holder = QWidget()
@@ -240,12 +197,7 @@ class CorrectionPanel(Popover):
                 save.clicked.connect(self._save)
                 head.addWidget(save)
                 self._save_button = save
-            copy = QPushButton("Copy")
-            copy.setObjectName("correctAction")
-            copy.setCursor(Qt.CursorShape.PointingHandCursor)
-            copy.clicked.connect(self._copy)
-            head.addWidget(copy)
-            self._copy_button = copy
+            head.addWidget(self._build_copy_button())
         column.addLayout(head)
 
         text = QLabel(rich_rewrite(correction))
@@ -281,15 +233,13 @@ class CorrectionPanel(Popover):
         if not self._state.wants(mode) or self._on_check is None:
             return
         ticket = self._state.start(self._state.phrase, mode)
-        self._render()
-        self._present(self._position, fresh=False)
+        self._redraw()
         _ = ticket  # the panel already holds it; the service answers through apply_correction
         self._on_check(self._state.phrase, mode, False)
 
     def _toggle_explanation(self, index: int) -> None:
         self._state.toggle_explanation(index)
-        self._render()
-        self._present(self._position, fresh=False)
+        self._redraw()
 
     def _save(self) -> None:
         """Ask omnia to keep this correction as a note.
@@ -306,8 +256,7 @@ class CorrectionPanel(Popover):
         ):
             return
         self._state.saving_now()
-        self._render()
-        self._present(self._position, fresh=False)
+        self._redraw()
         self._on_save(self._state.phrase, self._state.mode)
 
     def report_saved(self, ticket: int, summary: str) -> None:
@@ -320,8 +269,7 @@ class CorrectionPanel(Popover):
         if ticket != self._state.ticket:
             return
         self._state.keep(summary)
-        self._render()
-        self._present(self._position, fresh=False)
+        self._redraw()
 
     def report_save_failed(self, ticket: int, message: str) -> None:
         """Show why a save did not happen, beside the correction, and let it be tried again.
@@ -334,34 +282,10 @@ class CorrectionPanel(Popover):
         if ticket != self._state.ticket:
             return
         self._state.save_failed(message)
-        self._render()
-        self._present(self._position, fresh=False)
+        self._redraw()
 
-    def _copy(self) -> None:
-        """Put the corrected phrase on the clipboard, plain.
-
-        The rewrite, not the marked-up version: what the user wants is a sentence they can
-        paste, and markers pasted into an email are worse than no button at all.
-        """
+    def _copy_text(self) -> str:
+        """The rewrite, not the marked-up version: markers pasted into an email are worse than
+        no button at all."""
         correction = self._state.correction
-        if correction is None or not correction.rewritten:
-            return
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is None:
-            return
-        clipboard.setText(correction.rewritten)
-        button = self._copy_button
-        if button is None:
-            return
-        # Said ON the button rather than in a toast: it is the answer to pressing THAT control,
-        # and a toast for it would cover the sentence it just copied.
-        button.setText("Copied")
-        QTimer.singleShot(_COPIED_MS, lambda: self._restore_copy(button))
-
-    def _restore_copy(self, button: QPushButton) -> None:
-        """Put the Copy button back, if it is still the one on screen."""
-        # A redraw between the click and the timer destroys the button. `self._copy_button` is
-        # cleared by `_clear`, so comparing against it is what stops this touching a deleted
-        # widget — which Qt reports as a RuntimeError from a lambda nobody can trace.
-        if button is self._copy_button:
-            button.setText("Copy")
+        return correction.rewritten if correction is not None else ""

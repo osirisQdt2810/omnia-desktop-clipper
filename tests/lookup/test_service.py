@@ -29,6 +29,7 @@ pytest.importorskip("PyQt6.QtCore")
 from omnia_desktop_clipper.lookup import LookupService
 from omnia_desktop_clipper.lookup.phrase_check import CheckError
 from omnia_desktop_clipper.lookup.regeneration import GenerateOutcome
+from omnia_desktop_clipper.lookup.translation import TranslateError, Translation
 
 #: A real Anki note id: epoch milliseconds, and about 700 times the 32-bit ceiling.
 _REAL_NOTE_ID = 1725638400123
@@ -424,3 +425,105 @@ class TestTheFeaturesSignal:
         service.refresh_features()
 
         assert seen and seen[0].add_note and seen[0].fix_phrase
+
+
+class _Translator:
+    """A TranslateClient stand-in: a language in ``held`` waits until it is released."""
+
+    def __init__(self, raises=None):
+        self.calls: list[tuple[str, str, bool]] = []
+        self.raises = raises
+        self.held: set[str] = set()
+        self.started = threading.Event()
+        self.released = threading.Event()
+
+    def translate(self, text, target, refresh=False):
+        self.calls.append((text, target, refresh))
+        self.started.set()
+        if target in self.held:
+            assert self.released.wait(5), "the answer was never released"
+        if self.raises is not None:
+            raise self.raises
+        return Translation(f"{text} in {target}")
+
+
+class TestTranslating:
+    @staticmethod
+    def _service(translator):
+        service = LookupService(_NullClient(), translator=translator)
+        answers: list[tuple] = []
+        failures: list[tuple] = []
+        service.translated.connect(lambda *args: answers.append(args))
+        service.translate_failed.connect(lambda *args: failures.append(args))
+        return service, answers, failures
+
+    def test_the_answer_comes_back_with_the_ticket(self, qapp):
+        translator = _Translator()
+        service, answers, _failures = self._service(translator)
+
+        service.translate(" Hello ", "French", True, 41)
+
+        assert _drain(qapp, lambda: answers)
+        assert answers == [("Hello", Translation("Hello in French"), 41)]
+        assert translator.calls == [("Hello", "French", True)]
+
+    def test_another_language_supersedes_the_first(self, qapp):
+        translator = _Translator()
+        translator.held = {"Thai"}
+        service, answers, _failures = self._service(translator)
+
+        service.translate("Hello", "Thai", False, 1)
+        assert translator.started.wait(5)
+        service.translate("Hello", "French", False, 2)
+        assert _drain(qapp, lambda: answers)
+        translator.released.set()
+
+        assert not _drain(qapp, lambda: len(answers) > 1, timeout=0.6)
+        assert answers[0][2] == 2
+
+    @pytest.mark.parametrize("leave", ["cancel_translation", "lookup"])
+    def test_moving_on_abandons_it(self, qapp, leave):
+        translator = _Translator()
+        translator.held = {"Thai"}
+        service, answers, failures = self._service(translator)
+
+        service.translate("Hello", "Thai")
+        assert translator.started.wait(5)
+        if leave == "lookup":
+            service.lookup("another")
+        else:
+            service.cancel_translation()
+        translator.released.set()
+
+        assert not _drain(qapp, lambda: answers or failures, timeout=0.6)
+
+    @pytest.mark.parametrize(
+        ("error", "shown"),
+        [
+            (TranslateError("Translate is off."), "Translate is off."),
+            (ValueError("a detail"), "The translation failed unexpectedly."),
+        ],
+    )
+    def test_a_failure_says_why_and_carries_the_ticket(self, qapp, error, shown):
+        service, _answers, failures = self._service(_Translator(raises=error))
+
+        service.translate("Hello", "French", False, 7)
+
+        assert _drain(qapp, lambda: failures)
+        assert failures == [("Hello", shown, 7)]
+
+    def test_a_build_without_a_translator_says_so(self, qapp):
+        service, _answers, failures = self._service(None)
+
+        service.translate("Hello", "French", False, 9)
+
+        assert _drain(qapp, lambda: failures)
+        assert failures[0][2] == 9
+
+    def test_an_empty_selection_is_not_a_request(self, qapp):
+        translator = _Translator()
+        service, _answers, _failures = self._service(translator)
+
+        service.translate("   ", "French")
+
+        assert translator.calls == []

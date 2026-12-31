@@ -1,8 +1,9 @@
 """The clipper's windows: the tray, the action pill, the panels, the popup and the settings.
 
 :mod:`.overlay` floats over other apps (the action pill, the OCR region selector);
-:class:`~.popover.Popover` is the anchored, fading window both panels are, and
-:mod:`.lookup_panel` / :mod:`.correction_panel` are those panels; :mod:`.style` is the theme,
+:class:`~.popover.Popover` is the anchored, fading window every panel is, and
+:mod:`.lookup_panel` / :mod:`.correction_panel` / :mod:`.translation_panel` are those panels
+(the last two share :class:`~.answer_panel.AnswerPanel`); :mod:`.style` is the theme,
 icons and layout they share. Every widget is handed out lazily, so the pure parts underneath
 (pill geometry, panel state, the theme) import where ``QtWidgets`` cannot load.
 """

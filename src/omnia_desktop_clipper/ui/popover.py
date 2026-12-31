@@ -1,6 +1,6 @@
-"""The popover both panels are: a frameless window anchored at the cursor that fades in.
+"""The popover every panel is: a frameless window anchored at the cursor that fades in.
 
-The lookup panel and the correction panel open from the same pill over the same selection and
+The lookup, correction and translation panels open from the same pill over the same selection and
 behave identically as windows — anchored beside the word you were reading, flipped and clamped
 to stay on screen, focusable and dismissed by Esc or a click elsewhere, re-rendered by swapping
 in a fresh content widget. That window behaviour lives here once; each panel only draws its
@@ -18,9 +18,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PyQt6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt
+from PyQt6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PyQt6.QtWidgets import QFrame, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QFrame, QVBoxLayout, QWidget
 
 from ..platform import Desktop
 from .style import theme
@@ -29,6 +29,8 @@ _MAX_HEIGHT = 560
 _CURSOR_OFFSET = 16
 _SCREEN_MARGIN = 12
 _FADE_MS = 130
+#: How often to look again whether a menu of the panel's own has closed.
+_MENU_CHECK_MS = 120
 
 
 class Popover(QWidget):
@@ -86,10 +88,35 @@ class Popover(QWidget):
         ``WindowDeactivate`` fires whenever the window loses activation, including a click on
         another application or on the clipper's own tray icon, which is exactly the case that
         left a stale panel on screen.
+
+        A menu the panel itself opened (the language picker) takes the activation too on some
+        platforms. The panel stays under it, and goes away afterwards if the click that closed
+        the menu landed elsewhere.
         """
         if event.type() == QEvent.Type.WindowDeactivate and self.isVisible():
-            self.hide()
+            if self._own_menu_is_open():
+                self._wait_for_menu()
+            else:
+                self.hide()
         return super().event(event)
+
+    def _own_menu_is_open(self) -> bool:
+        """Whether the popup on screen, if any, belongs to a widget of this panel."""
+        widget = QApplication.activePopupWidget()
+        while widget is not None and widget is not self:
+            widget = widget.parentWidget()
+        return widget is self
+
+    def _wait_for_menu(self) -> None:
+        """Look again once the panel's menu has had time to close and give the focus back."""
+        if self._own_menu_is_open():
+            QTimer.singleShot(_MENU_CHECK_MS, self._wait_for_menu)
+        else:
+            QTimer.singleShot(_MENU_CHECK_MS, self._hide_if_left)
+
+    def _hide_if_left(self) -> None:
+        if self.isVisible() and not self.isActiveWindow():
+            self.hide()
 
     # -- content -------------------------------------------------------------------------
 
@@ -134,7 +161,10 @@ class Popover(QWidget):
         # cascades, so the new subtree is shown explicitly.
         if self._content is not None:
             for child in self._content.findChildren(QWidget):
-                child.show()
+                if (
+                    not child.isWindow()
+                ):  # a button's menu is a child too, and stays closed
+                    child.show()
             self._content.show()
         self.show()
         # Release the previous state's pinned height: a stale fixed height clamps the new layout.

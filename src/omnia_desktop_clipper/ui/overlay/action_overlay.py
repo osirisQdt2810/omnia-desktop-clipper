@@ -1,7 +1,7 @@
 """The floating action pill shown near the cursor after a text-selection gesture.
 
-Three buttons now: **+** (add to Anki), **⌕** (look the word up in the collection) and the
-**wand** (check the phrase for mistakes). The window mechanics are the load-bearing part and are
+Four buttons: **+** (add to Anki), **⌕** (look the word up in the collection), the **wand**
+(check the phrase for mistakes) and **translate** (shown only when omnia says it can). The window mechanics are the load-bearing part and are
 unchanged from the original single-"+" overlay: frameless, always-on-top, shown WITHOUT
 activating so the source app keeps its selection, and promoted to a status-level all-spaces
 panel on macOS so it appears over whatever app is in front.
@@ -28,12 +28,12 @@ from collections.abc import Callable
 from typing import Optional
 
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtGui import QGuiApplication, QIcon
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ...lookup.features import ClipperFeatures
 from ...platform import Desktop
-from ..style.icon import search_icon, wand_icon
+from ..style.icon import search_icon, translate_icon, wand_icon
 from . import pill_geometry
 
 # Three targets need more aiming time than the original single "+", and the timer pauses while
@@ -74,16 +74,22 @@ _CHECK_QSS = (
     "QPushButton { background:#1f9d63; border:none; border-radius:11px; padding:0; }"
     "QPushButton:hover { background:#17804f; }"
 )
+# Indigo, matching the translation panel it opens.
+_TRANSLATE_QSS = (
+    "QPushButton { background:#5b5bd6; border:none; border-radius:11px; padding:0; }"
+    "QPushButton:hover { background:#4a4abf; }"
+)
 
 
 class ActionOverlay(QWidget):
-    """A small always-on-top pill with "add" and "look up" buttons, shown near the cursor."""
+    """A small always-on-top pill of round buttons about the selection, near the cursor."""
 
     def __init__(
         self,
         on_add: Callable[[], None],
         on_lookup: Optional[Callable[[], None]] = None,
         on_check: Optional[Callable[[], None]] = None,
+        on_translate: Optional[Callable[[], None]] = None,
     ) -> None:
         """Build the overlay.
 
@@ -95,6 +101,8 @@ class ActionOverlay(QWidget):
             on_check: Called when the wand is clicked. ``None`` hides that button. Gated on the
                 same switch as the magnifier — both are the lookup service on one socket, so if
                 that is off there is nothing for either to talk to.
+            on_translate: Called when the translate button is clicked. ``None`` hides that
+                button; so does an omnia that does not say it can translate.
         """
         super().__init__(
             None,
@@ -105,6 +113,7 @@ class ActionOverlay(QWidget):
         self._on_add = on_add
         self._on_lookup = on_lookup
         self._on_check = on_check
+        self._on_translate = on_translate
         # Which buttons omnia says to show (every one until it says otherwise), and Settings'
         # own lookup toggle.
         self._features = ClipperFeatures()
@@ -131,31 +140,38 @@ class ActionOverlay(QWidget):
         self._add_button.clicked.connect(self._handle_add)
         layout.addWidget(self._add_button)
 
-        self._lookup_button = QPushButton(self)
-        self._lookup_button.setFixedSize(_BUTTON, _BUTTON)
-        self._lookup_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._lookup_button.setIcon(search_icon())
-        self._lookup_button.setIconSize(QSize(14, 14))
-        self._lookup_button.setStyleSheet(_LOOKUP_QSS)
-        self._lookup_button.setToolTip("Look this word up in your Anki collection")
-        self._lookup_button.clicked.connect(self._handle_lookup)
+        self._lookup_button = self._icon_button(
+            search_icon(),
+            _LOOKUP_QSS,
+            "Look this word up in your Anki collection",
+            self._handle_lookup,
+        )
         # Track this explicitly: a child of a not-yet-shown parent reports isVisible() == False,
         # so sizing off isVisible() would build a one-button pill until the first show.
         self._lookup_visible = on_lookup is not None
         self._lookup_button.setVisible(self._lookup_visible)
         layout.addWidget(self._lookup_button)
 
-        self._check_button = QPushButton(self)
-        self._check_button.setFixedSize(_BUTTON, _BUTTON)
-        self._check_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._check_button.setIcon(wand_icon())
-        self._check_button.setIconSize(QSize(14, 14))
-        self._check_button.setStyleSheet(_CHECK_QSS)
-        self._check_button.setToolTip("Check this phrase for mistakes (Omnia)")
-        self._check_button.clicked.connect(self._handle_check)
+        self._check_button = self._icon_button(
+            wand_icon(),
+            _CHECK_QSS,
+            "Check this phrase for mistakes (Omnia)",
+            self._handle_check,
+        )
         self._check_visible = on_check is not None
         self._check_button.setVisible(self._check_visible)
         layout.addWidget(self._check_button)
+
+        self._translate_button = self._icon_button(
+            translate_icon(),
+            _TRANSLATE_QSS,
+            "Translate this selection (Omnia)",
+            self._handle_translate,
+        )
+        # Hidden until omnia says it can translate (set_features).
+        self._translate_visible = False
+        self._translate_button.setVisible(False)
+        layout.addWidget(self._translate_button)
 
         # Match count badge, parented to the lookup button so it rides along.
         self._badge = QLabel(self._lookup_button)
@@ -172,20 +188,35 @@ class ActionOverlay(QWidget):
         # late features answer must not bring it back.
         self._hide_timer.timeout.connect(self.dismiss)
 
+    def _icon_button(
+        self, icon: QIcon, style: str, tooltip: str, on_click: Callable[[], None]
+    ) -> QPushButton:
+        """One round button of the pill, showing a glyph."""
+        button = QPushButton(self)
+        button.setFixedSize(_BUTTON, _BUTTON)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setIcon(icon)
+        button.setIconSize(QSize(14, 14))
+        button.setStyleSheet(style)
+        button.setToolTip(tooltip)
+        button.clicked.connect(on_click)
+        return button
+
     def set_features(self, features: ClipperFeatures) -> None:
         """Show only the buttons omnia's Clippers page switches on for this app.
 
-        On top of :meth:`set_lookup_enabled`: Settings' own toggle still hides the magnifier and
-        the wand on this computer. Applied at once, so a pill already on screen follows.
+        On top of :meth:`set_lookup_enabled`: Settings' own toggle still hides the magnifier,
+        the wand and the translate button on this computer. Applied at once, so a pill already on screen follows.
         """
         self._features = features
         self._apply_visibility()
 
     def set_lookup_enabled(self, enabled: bool) -> None:
-        """Show or hide the magnifier AND the wand (Settings toggles both while the app runs).
+        """Show or hide every button but the "+" (Settings toggles them while the app runs).
 
-        One switch for both, because they are one service: the wand POSTs to the same loopback
-        port the magnifier reads from, so "Word Lookup off" leaves neither anything to talk to.
+        One switch for all, because they are one service: the wand and the translate button POST
+        to the same loopback port the magnifier reads from, so "Word Lookup off" leaves none of
+        them anything to talk to.
         Whether Phrase Check itself is on is omnia's to answer — it says so in a sentence naming
         the toggle, which is more use than a button that quietly is not there.
         """
@@ -205,6 +236,12 @@ class ActionOverlay(QWidget):
             self._lookup_enabled and features.fix_phrase and self._on_check is not None
         )
         self._check_button.setVisible(self._check_visible)
+        self._translate_visible = (
+            self._lookup_enabled
+            and features.translate
+            and self._on_translate is not None
+        )
+        self._translate_button.setVisible(self._translate_visible)
         self._resize_to_content()
         self._follow_gesture()
 
@@ -235,6 +272,7 @@ class ActionOverlay(QWidget):
             int(self._add_visible)
             + int(self._lookup_visible)
             + int(self._check_visible)
+            + int(self._translate_visible)
         )
 
     def _resize_to_content(self) -> None:
@@ -354,6 +392,11 @@ class ActionOverlay(QWidget):
         self.dismiss()
         if self._on_check is not None:
             self._on_check()
+
+    def _handle_translate(self) -> None:
+        self.dismiss()
+        if self._on_translate is not None:
+            self._on_translate()
 
     def dismiss(self) -> None:
         """Hide immediately and clear any hint state for the next gesture.

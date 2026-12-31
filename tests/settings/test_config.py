@@ -124,3 +124,23 @@ class TestAutoAdd:
         del stored["auto_add"]
 
         assert Config.from_dict(stored).auto_add is True
+
+
+class TestTranslateInto:
+    """The language the Translate button translates into."""
+
+    def test_it_defaults_to_vietnamese_also_for_an_older_config(self) -> None:
+        assert Config().translate_into == "Vietnamese"
+        assert Config.from_dict({"deck_name": "D"}).translate_into == "Vietnamese"
+
+    def test_it_round_trips_even_when_it_is_not_a_listed_language(self) -> None:
+        for language in ("French", "Swahili"):
+            original = Config(translate_into=language)
+            assert Config.from_dict(original.to_dict()) == original
+
+    def test_an_empty_or_broken_value_is_the_default(self) -> None:
+        for value in ("", "  ", 3, None):
+            assert (
+                Config.from_dict({"translate_into": value}).translate_into
+                == "Vietnamese"
+            )

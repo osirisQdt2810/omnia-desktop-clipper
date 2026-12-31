@@ -13,7 +13,13 @@ from .theme import Palette, palette, stylesheet
 
 if TYPE_CHECKING:
     from .flow_layout import FlowLayout, flow_widget
-    from .icon import plus_icon, plus_pixmap, search_icon, wand_icon
+    from .icon import (
+        plus_icon,
+        plus_pixmap,
+        search_icon,
+        translate_icon,
+        wand_icon,
+    )
 
 __getattr__ = LazyExports(
     __name__,
@@ -23,6 +29,7 @@ __getattr__ = LazyExports(
         "plus_icon": ".icon",
         "plus_pixmap": ".icon",
         "search_icon": ".icon",
+        "translate_icon": ".icon",
         "wand_icon": ".icon",
     },
 )
@@ -36,5 +43,6 @@ __all__ = [
     "plus_pixmap",
     "search_icon",
     "stylesheet",
+    "translate_icon",
     "wand_icon",
 ]

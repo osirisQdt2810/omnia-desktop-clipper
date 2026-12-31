@@ -1,9 +1,10 @@
-"""The lookup and correction panels, and the service that answers them off the main thread.
+"""The lookup, correction and translation panels, and the service that answers them.
 
 The magnifier opens the lookup panel ("is this word in my collection?"), the wand opens the
-correction panel ("what is wrong with this phrase?"). Both ask omnia's loopback service through
-one :class:`~omnia_desktop_clipper.lookup.LookupService`, whose answers arrive as queued signals
-and are routed here to whichever panel asked.
+correction panel ("what is wrong with this phrase?"), the translate button the translation panel
+("what does this say in my language?"). All ask omnia's loopback service, off the main thread,
+through one :class:`~omnia_desktop_clipper.lookup.LookupService`, whose answers arrive as queued
+signals and are routed here to whichever panel asked.
 """
 
 from __future__ import annotations
@@ -19,9 +20,11 @@ from ..lookup.features import ClipperFeatures, FeaturesClient
 from ..lookup.phrase_check import CheckClient
 from ..lookup.regeneration import GenerateClient
 from ..lookup.search import LookupClient
+from ..lookup.translation import TranslateClient
 from ..settings import Config
 from ..ui.correction_panel import CorrectionPanel
 from ..ui.lookup_panel import LookupPanel
+from ..ui.translation_panel import TranslationPanel
 from ..ui.tray import TOAST_TITLE
 from .capture_controller import CaptureController, Notify
 
@@ -46,7 +49,7 @@ class LookupController(QObject):
         capture: CaptureController,
         parent: Optional[QObject] = None,
     ) -> None:
-        """Build the service and both panels.
+        """Build the service and the panels.
 
         Args:
             config: The current settings (replaced through :meth:`update`).
@@ -73,6 +76,7 @@ class LookupController(QObject):
         self._correction_panel = CorrectionPanel(
             on_check=self._request_check, on_save=self._request_save
         )
+        self._translation_panel = TranslationPanel(on_translate=self._request_translate)
         self._media_ready.connect(lambda cb, data: cb(data))
         # Asked at start, and again with every selection (refresh_features).
         self._service.refresh_features()
@@ -89,12 +93,12 @@ class LookupController(QObject):
             self._service.refresh_features()
 
     def dismiss(self) -> None:
-        """A new selection makes any panel on screen stale — hide both, abandon a check.
+        """A new selection makes any panel on screen stale — hide them all, abandon their requests.
 
-        BOTH panels: a correction left up over a new selection is not stale decoration, it is a
+        ALL the panels: a correction left up over a new selection is not stale decoration, it is a
         wrong answer to the question now on screen.
 
-        And a check IN FLIGHT has to be abandoned explicitly. The only thing a new selection
+        And a check (or a translation) IN FLIGHT has to be abandoned explicitly. The only thing a new selection
         fires is :meth:`probe`, which deliberately invalidates lookups alone, so nothing else
         supersedes it — and a correction that lands afterwards does not merely draw into a
         hidden panel, it shows, raises and ACTIVATES it, stealing focus from whatever the user
@@ -102,7 +106,9 @@ class LookupController(QObject):
         """
         self._lookup_panel.hide()
         self._correction_panel.hide()
+        self._translation_panel.hide()
         self._service.cancel_check()
+        self._service.cancel_translation()
 
     def refresh_features(self) -> None:
         """Ask omnia again which buttons to show (a selection is about to show the pill).
@@ -122,8 +128,9 @@ class LookupController(QObject):
         word = self._capture.pending_word
         if not word:
             return
-        # Opening one popover closes the other.
+        # Opening one popover closes the others.
         self._correction_panel.hide()
+        self._translation_panel.hide()
         self._lookup_panel.show_loading(word, self._capture.gesture_pos)
         self._service.lookup(word)
 
@@ -132,11 +139,23 @@ class LookupController(QObject):
         phrase = self._capture.pending_word
         if not phrase:
             return
-        # The lookup panel answers a different question about the same selection; two popovers
+        # The other panels answer different questions about the same selection; two popovers
         # stacked at the cursor is not a layout anybody meant.
         self._lookup_panel.hide()
+        self._translation_panel.hide()
         ticket = self._correction_panel.start(phrase, self._capture.gesture_pos)
         self._service.check(phrase, "", False, ticket)
+
+    def open_translate(self) -> None:
+        """The translate button was clicked: open its panel (waiting) in Settings' language."""
+        text = self._capture.pending_word
+        if not text:
+            return
+        self._lookup_panel.hide()
+        self._correction_panel.hide()
+        target = self._config.translate_into
+        ticket = self._translation_panel.start(text, self._capture.gesture_pos, target)
+        self._service.translate(text, target, False, ticket)
 
     # -- requests from the panels --------------------------------------------------------
 
@@ -147,6 +166,10 @@ class LookupController(QObject):
         carry it to the service, which echoes it back with the answer.
         """
         self._service.check(phrase, mode, refresh, self._correction_panel.ticket())
+
+    def _request_translate(self, text: str, target: str) -> None:
+        """The panel's language picker, or its "Try again": translate the same text again."""
+        self._service.translate(text, target, False, self._translation_panel.ticket())
 
     def _request_save(self, phrase: str, mode: str) -> None:
         """The panel's Save button: keep this correction as a note, off the UI thread.
@@ -239,6 +262,14 @@ class LookupController(QObject):
     def _on_check_failed(self, phrase: str, message: str, ticket: int) -> None:
         self._correction_panel.report_failure(ticket, message)
 
+    def _on_translate_finished(
+        self, text: str, translation: object, ticket: int
+    ) -> None:
+        self._translation_panel.apply_translation(ticket, translation)
+
+    def _on_translate_failed(self, text: str, message: str, ticket: int) -> None:
+        self._translation_panel.report_failure(ticket, message)
+
     def _on_save_finished(self, phrase: str, summary: str, ticket: int) -> None:
         self._correction_panel.report_saved(ticket, summary)
 
@@ -252,10 +283,13 @@ class LookupController(QObject):
             GenerateClient(self._config.lookup_url),
             CheckClient(self._config.lookup_url),
             FeaturesClient(self._config.lookup_url),
+            TranslateClient(self._config.lookup_url),
         )
         service.features_ready.connect(self._on_features)
         service.checked.connect(self._on_check_finished)
         service.check_failed.connect(self._on_check_failed)
+        service.translated.connect(self._on_translate_finished)
+        service.translate_failed.connect(self._on_translate_failed)
         service.saved.connect(self._on_save_finished)
         service.save_failed.connect(self._on_save_failed)
         service.finished.connect(self._on_lookup_finished)

@@ -3,7 +3,7 @@
 :class:`ClipperApp` builds every component from the config and wires them;
 :class:`TriggerBridge` brings the global hotkeys and the select gesture onto the Qt main thread;
 :class:`CaptureController` runs every capture path into one gate; :class:`LookupController`
-drives the lookup and correction panels; :class:`MacAccessibility` handles the macOS grant and
+drives the lookup, correction and translation panels; :class:`MacAccessibility` handles the macOS grant and
 AX warm-up. :class:`CaptureAction` is that gate's rule — pure, so it is re-exported eagerly while
 the Qt classes are handed out lazily.
 """

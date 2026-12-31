@@ -1,6 +1,6 @@
 """What floats over other apps: the action pill at the cursor, and the OCR region selector.
 
-:class:`ActionOverlay` is the "+" / magnifier / wand pill shown after a select gesture; its
+:class:`ActionOverlay` is the "+" / magnifier / wand / translate pill shown after a select gesture; its
 geometry is :mod:`.pill_geometry`, pure arithmetic checked on every platform.
 :class:`RegionSelectOverlay` dims the screen for an OCR drag and :func:`grab_region` captures
 the rectangle. The widgets are handed out lazily, so the geometry imports without ``QtWidgets``.

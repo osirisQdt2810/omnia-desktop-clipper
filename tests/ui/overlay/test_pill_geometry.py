@@ -101,9 +101,9 @@ class TestWhereItGoes:
 
         assert x >= narrow.left
 
-    @pytest.mark.parametrize("buttons", [1, 2, 3, 4])
+    @pytest.mark.parametrize("buttons", [1, 2, 3, 4, 5])
     def test_whatever_it_carries_it_lands_on_screen(self, buttons):
-        # The property the individual cases are examples of. A fourth button fails this rather
+        # The property the individual cases are examples of. One more button fails this rather
         # than shipping.
         width, height = pill_width(buttons), pill_height()
         for x in (0, 1, 700, PRIMARY.right - 1, PRIMARY.right):

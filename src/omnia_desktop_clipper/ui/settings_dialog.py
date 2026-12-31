@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..anki import AnkiConnectClient
+from ..lookup.translation import target_choices
 from ..settings import Config
 
 _NONE_LABEL = "(none)"
@@ -105,6 +106,19 @@ class SettingsDialog(QDialog):
         )
         self._lookup_check.toggled.connect(self._lookup_url_edit.setEnabled)
         self._lookup_url_edit.setEnabled(config.lookup_enabled)
+        self._translate_combo = QComboBox()
+        self._fill(
+            self._translate_combo,
+            target_choices(config.translate_into),
+            config.translate_into,
+        )
+        self._translate_combo.setToolTip(
+            "The language the Translate button translates a selection into.\n"
+            "The button shows only when Omnia's Translate is on. The translation panel can "
+            "switch to another language once, without changing this."
+        )
+        self._lookup_check.toggled.connect(self._translate_combo.setEnabled)
+        self._translate_combo.setEnabled(config.lookup_enabled)
 
         self._populate_decks_and_models()
         self._populate_fields(self._model_combo.currentText())
@@ -128,6 +142,7 @@ class SettingsDialog(QDialog):
         form.addRow(self._skip_browsers_check)
         form.addRow(self._lookup_check)
         form.addRow("Lookup service URL", self._lookup_url_edit)
+        form.addRow("Translate into", self._translate_combo)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -221,4 +236,5 @@ class SettingsDialog(QDialog):
             skip_in_browsers=self._skip_browsers_check.isChecked(),
             lookup_enabled=self._lookup_check.isChecked(),
             lookup_url=self._lookup_url_edit.text().strip(),
+            translate_into=self._translate_combo.currentText(),
         )

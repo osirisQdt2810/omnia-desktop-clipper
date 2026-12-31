@@ -31,6 +31,8 @@ class Palette:
     surface_rgb: str
     # Same for the muted colour (field captions soften it further).
     muted_rgb: str
+    # The translation panel's accent (indigo, the colour of its button on the pill).
+    translate: str
 
 
 LIGHT = Palette(
@@ -44,6 +46,7 @@ LIGHT = Palette(
     shadow="rgba(0, 0, 0, 60)",
     surface_rgb="#f6f7f9",
     muted_rgb="#6b727c",
+    translate="#5b5bd6",
 )
 
 DARK = Palette(
@@ -57,6 +60,7 @@ DARK = Palette(
     shadow="rgba(0, 0, 0, 140)",
     surface_rgb="#262a31",
     muted_rgb="#9aa1ac",
+    translate="#8080f0",
 )
 
 # Card-state accent colours (new / learning / review / relearning), used for the state pill.
@@ -127,6 +131,40 @@ def correction_accent() -> str:
     return _CORRECTION_ACCENT
 
 
+def _answer_panel_rules(prefix: str, accent: str, colors: Palette) -> str:
+    """The header band and the buttons of one answer panel, in its accent.
+
+    The correction and the translation panel are the same window in different colours, so their
+    names differ only by ``prefix`` (``#correctBand``, ``#translateBand``, …).
+    """
+    return f"""
+    #{prefix}Band {{
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 {_rgba(accent, 0.10)}, stop:1 rgba(0, 0, 0, 0));
+        border: 1px solid {_rgba(accent, 0.26)};
+        border-radius: 10px;
+    }}
+    QPushButton#{prefix}Action {{
+        background: transparent;
+        color: {colors.muted};
+        border: 1px solid {colors.border};
+        border-radius: 7px;
+        padding: 3px 10px;
+        font-size: 11px;
+    }}
+    QPushButton#{prefix}Action:hover {{ color: {accent}; border-color: {accent}; }}
+    QPushButton#{prefix}Active {{
+        background: {accent};
+        color: white;
+        border: 1px solid {accent};
+        border-radius: 7px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 600;
+    }}
+    """
+
+
 def stylesheet(colors: Palette) -> str:
     """Build the lookup panel's QSS from ``colors``.
 
@@ -151,12 +189,7 @@ def stylesheet(colors: Palette) -> str:
     correct_soft = "rgba(31, 157, 99, 0.10)"
     correct_edge = "rgba(31, 157, 99, 0.26)"
     return f"""
-    #correctBand {{
-        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-            stop:0 {correct_soft}, stop:1 rgba(0, 0, 0, 0));
-        border: 1px solid {correct_edge};
-        border-radius: 10px;
-    }}
+    {_answer_panel_rules("correct", correct, colors)}
     #fixCard {{
         background: {field_bg};
         border: 1px solid {colors.border};
@@ -184,24 +217,14 @@ def stylesheet(colors: Palette) -> str:
         font-size: 13px; color: {_SAVE_FAILED};
         background: rgba(176, 111, 22, 0.10); border-radius: 8px; padding: 9px 11px;
     }}
-    QPushButton#correctAction {{
-        background: transparent;
-        color: {colors.muted};
-        border: 1px solid {colors.border};
-        border-radius: 7px;
-        padding: 3px 10px;
-        font-size: 11px;
+    {_answer_panel_rules("translate", colors.translate, colors)}
+    #translationText {{ background: transparent; color: {colors.text}; }}
+    #languageMenu {{
+        background: {colors.bg}; color: {colors.text};
+        border: 1px solid {colors.border}; padding: 4px;
     }}
-    QPushButton#correctAction:hover {{ color: {correct}; border-color: {correct}; }}
-    QPushButton#correctActive {{
-        background: {correct};
-        color: white;
-        border: 1px solid {correct};
-        border-radius: 7px;
-        padding: 3px 10px;
-        font-size: 11px;
-        font-weight: 600;
-    }}
+    #languageMenu::item {{ padding: 4px 22px 4px 8px; border-radius: 4px; }}
+    #languageMenu::item:selected {{ background: {colors.translate}; color: white; }}
     #headerBand {{
         background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
             stop:0 {accent_soft}, stop:1 rgba(0, 0, 0, 0));
